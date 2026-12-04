@@ -1,0 +1,23 @@
+---
+title: "ninja-promise"
+description: "A Promise-like class with synchronous status inspection."
+---
+
+`ninja-promise` is a `PromiseLike` JavaScript / TypeScript class whose state (`"pending"`, `"fulfilled"`, or `"rejected"`) can be inspected synchronously via its `status` property.
+
+## Installation
+
+```sh
+pnpm add ninja-promise
+```
+
+## Basic Usage
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const resolved = NinjaPromise.resolve("done");
+if (resolved.status === "fulfilled") {
+  console.log(resolved.value);
+}
+```

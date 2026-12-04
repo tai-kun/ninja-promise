@@ -1,0 +1,38 @@
+---
+title: はじめに
+description: "ninja-promise のインストール方法と基本的な使い方を説明します。"
+---
+
+`ninja-promise` は、非同期処理の状態（`"pending"` / `"fulfilled"` / `"rejected"`）を `status` プロパティーから同期的に参照できる `PromiseLike` なクラスです。
+
+## インストール
+
+```sh
+pnpm add ninja-promise
+```
+
+## 基本的な使い方
+
+`NinjaPromise.resolve()` や `NinjaPromise.reject()` で確定済みのインスタンスを作成したり、コンストラクターで非同期処理をラップしたりできます。
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const resolved = NinjaPromise.resolve("完了");
+if (resolved.status === "fulfilled") {
+  console.log(resolved.value); // "完了"
+}
+
+const rejected = NinjaPromise.reject(new Error("失敗"));
+if (rejected.status === "rejected") {
+  console.error(rejected.reason);
+}
+
+const pending = new NinjaPromise<string>((resolve) => {
+  setTimeout(() => resolve("3秒後"), 3000);
+});
+console.log(pending.status); // "pending"
+
+const upper = await pending.then((value) => value.toUpperCase());
+console.log(upper);
+```

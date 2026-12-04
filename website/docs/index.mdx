@@ -1,0 +1,23 @@
+---
+title: "ninja-promise"
+description: "非同期処理の状態を同期的に参照できる Promise ライクなクラスです。"
+---
+
+`ninja-promise` は、`"pending"` / `"fulfilled"` / `"rejected"` の 3 つの状態を `status` プロパティーで同期的に参照できる `PromiseLike` な JavaScript / TypeScript クラスです。
+
+## インストール
+
+```sh
+pnpm add ninja-promise
+```
+
+## 基本的な使い方
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const resolved = NinjaPromise.resolve("完了");
+if (resolved.status === "fulfilled") {
+  console.log(resolved.value);
+}
+```
