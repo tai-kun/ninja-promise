@@ -1,0 +1,67 @@
+---
+title: Guides
+description: "Learn how to use type guards, static helpers, and native Promise interop with ninja-promise."
+---
+
+## Synchronous Status Inspection and Type Guards
+
+`NinjaPromise<T>` is typed as a discriminated union of `PendingNinjaPromise<T>`, `FulfilledNinjaPromise<T>`, and `RejectedNinjaPromise<T>`. Narrowing on `status` gives type-safe access to `value` and `reason`.
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+function inspect<T>(promise: NinjaPromise<T>) {
+  switch (promise.status) {
+    case "pending":
+      return "in progress";
+    case "fulfilled":
+      return promise.value;
+    case "rejected":
+      return promise.reason;
+  }
+}
+```
+
+## External Control (`NinjaPromise.withResolvers`)
+
+Use `NinjaPromise.withResolvers()` to wrap callback-based APIs. Subsequent `resolve` or `reject` calls after settlement are silently ignored.
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+resolve("first");
+resolve("ignored");
+reject(new Error("also ignored"));
+
+console.log(promise.status); // "fulfilled"
+```
+
+## Wrapping Synchronous and Asynchronous Functions (`NinjaPromise.try`)
+
+`NinjaPromise.try()` handles synchronous return values, synchronous exceptions, and `PromiseLike` return values uniformly.
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const parsed = NinjaPromise.try(() => JSON.parse('{"ok":true}'));
+console.log(parsed.status); // "fulfilled"
+
+const failed = NinjaPromise.try(() => JSON.parse("invalid"));
+console.log(failed.status); // "rejected"
+```
+
+## Native `Promise` Interoperability
+
+You can chain callbacks asynchronously via `then()` or convert an instance to a native `Promise` with `toPromise()`.
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const ninjaPromise = NinjaPromise.resolve(5).then((value) => value * 2);
+const nativePromise = ninjaPromise.toPromise();
+
+console.log(nativePromise instanceof Promise); // true
+console.log(await nativePromise); // 10
+```

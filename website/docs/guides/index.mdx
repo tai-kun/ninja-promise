@@ -1,0 +1,67 @@
+---
+title: ガイド
+description: "ninja-promise の型ガード、静的メソッド、標準 Promise との相互運用を解説します。"
+---
+
+## 状態の同期的確認と型ガード
+
+`NinjaPromise<T>` は `PendingNinjaPromise<T>`・`FulfilledNinjaPromise<T>`・`RejectedNinjaPromise<T>` の判別共用体として型付けされています。`status` を分岐条件にすることで、`value` や `reason` へ型安全にアクセスできます。
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+function inspect<T>(promise: NinjaPromise<T>) {
+  switch (promise.status) {
+    case "pending":
+      return "処理中";
+    case "fulfilled":
+      return promise.value;
+    case "rejected":
+      return promise.reason;
+  }
+}
+```
+
+## 外部からの解決・拒否（`NinjaPromise.withResolvers`）
+
+コールバックベースの API をラップする場合は `NinjaPromise.withResolvers()` が便利です。すでに解決または拒否されたあとの呼び出しは静かに無視されます。
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+resolve("最初の値");
+resolve("2回目は無視される");
+reject(new Error("拒否も無視される"));
+
+console.log(promise.status); // "fulfilled"
+```
+
+## 同期・非同期処理のラップ（`NinjaPromise.try`）
+
+`NinjaPromise.try()` は、同期関数の戻り値・同期例外・`PromiseLike` のいずれも統一的に `NinjaPromise` として扱います。
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const parsed = NinjaPromise.try(() => JSON.parse('{"ok":true}'));
+console.log(parsed.status); // "fulfilled"
+
+const failed = NinjaPromise.try(() => JSON.parse("invalid"));
+console.log(failed.status); // "rejected"
+```
+
+## 標準 `Promise` との相互運用
+
+`then()` でマイクロタスクとして後続処理をつなげられるほか、`toPromise()` でネイティブの `Promise` へ変換できます。
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const ninjaPromise = NinjaPromise.resolve(5).then((value) => value * 2);
+const nativePromise = ninjaPromise.toPromise();
+
+console.log(nativePromise instanceof Promise); // true
+console.log(await nativePromise); // 10
+```

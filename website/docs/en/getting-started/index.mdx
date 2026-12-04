@@ -1,0 +1,38 @@
+---
+title: Getting Started
+description: "How to install and start using ninja-promise."
+---
+
+`ninja-promise` is a `PromiseLike` class whose state (`"pending"`, `"fulfilled"`, or `"rejected"`) can be inspected synchronously through its `status` property.
+
+## Installation
+
+```sh
+pnpm add ninja-promise
+```
+
+## Basic Usage
+
+You can create settled instances with `NinjaPromise.resolve()` or `NinjaPromise.reject()`, or wrap asynchronous work with the constructor.
+
+```ts
+import { NinjaPromise } from "ninja-promise";
+
+const resolved = NinjaPromise.resolve("done");
+if (resolved.status === "fulfilled") {
+  console.log(resolved.value); // "done"
+}
+
+const rejected = NinjaPromise.reject(new Error("failed"));
+if (rejected.status === "rejected") {
+  console.error(rejected.reason);
+}
+
+const pending = new NinjaPromise<string>((resolve) => {
+  setTimeout(() => resolve("after 3s"), 3000);
+});
+console.log(pending.status); // "pending"
+
+const upper = await pending.then((value) => value.toUpperCase());
+console.log(upper);
+```
