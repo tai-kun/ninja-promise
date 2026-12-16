@@ -1,0 +1,128 @@
+---
+title: 型ガードと判別共用体
+description: status プロパティーによる同期的な状態確認と、value や reason を型安全に扱う方法、スナップショットとしての注意点を解説します。
+---
+
+## 状態の同期的確認 [#synchronous-status]
+
+`NinjaPromise<T>` の `status` プロパティーは、`"pending"`・`"fulfilled"`・`"rejected"` のいずれかを同期的に返します。`await` を経由せずにその場で状態を確認できるため、呼び出し直後に読み込み中か完了済みかを判定できます。
+
+```ts status.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise } = NinjaPromise.withResolvers<string>();
+
+switch (promise.status) {
+  case "pending":
+    console.log("まだ確定していません");
+    break;
+  case "fulfilled":
+    console.log(promise.value);
+    break;
+  case "rejected":
+    console.log(promise.reason);
+    break;
+}
+```
+
+## 型ガードと判別共用体 [#discriminated-union]
+
+`NinjaPromise<T>` は、`status` を判別子とする次の 3 つのインターフェースの共用体です。
+
+```ts types.ts lineNumbers
+type NinjaPromise<T> =
+  | PendingNinjaPromise<T>
+  | FulfilledNinjaPromise<T>
+  | RejectedNinjaPromise<T>;
+
+interface PendingNinjaPromise<T> {
+  status: "pending";
+}
+
+interface FulfilledNinjaPromise<T> {
+  status: "fulfilled";
+  value: T;
+}
+
+interface RejectedNinjaPromise<T = never> {
+  status: "rejected";
+  reason: unknown;
+}
+```
+
+`status` を `if` や `switch` で分岐すると、TypeScript が対応する状態の型へ絞り込みます。`value` は `"fulfilled"` のときだけ、`reason` は `"rejected"` のときだけアクセスできます。
+
+```ts narrow.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function describe<T>(promise: NinjaPromise<T>): string {
+  switch (promise.status) {
+    case "pending":
+      return "処理中です";
+    case "fulfilled":
+      return `完了: ${String(promise.value)}`;
+    case "rejected":
+      return `失敗: ${String(promise.reason)}`;
+  }
+}
+
+const promise = NinjaPromise.resolve(42);
+if (promise.status === "fulfilled") {
+  const value: number = promise.value;
+  console.log(value);
+}
+```
+
+## value と reason の安全な扱い [#safe-access]
+
+`reason` の型は `unknown` です。プロパティーを読む前に、`instanceof Error` や独自の型ガードで絞り込んでください。
+
+```ts safe-reason.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function messageOf(reason: unknown): string {
+  if (reason instanceof Error) {
+    return reason.message;
+  }
+  return String(reason);
+}
+
+const promise = NinjaPromise.reject(new Error("失敗しました"));
+
+if (promise.status === "rejected") {
+  console.log(messageOf(promise.reason));
+}
+```
+
+`"pending"` の状態には `value` も `reason` も存在しません。`value` や `reason` を使う処理は、必ず対応する状態へ絞り込んでから記述してください。
+
+## 状態はスナップショットとして扱う [#snapshot]
+
+`status` を読み取った結果は、その時点のスナップショットです。一度 `"pending"` を確認したインスタンスが、その後も `"pending"` のままであるとは限りません。非同期処理の合間に状態を確認する場合は、そのつど `status` を読み直してください。
+
+```ts snapshot.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve } = NinjaPromise.withResolvers<string>();
+
+if (promise.status === "pending") {
+  console.log("最初の確認では pending です");
+}
+
+resolve("完了");
+
+if (promise.status === "fulfilled") {
+  console.log(promise.value); // "完了"
+}
+```
+
+`"pending"` のインスタンスの確定を待つ場合は、スピンループやポーリングで `status` を確認し続けるのではなく、`then()` または `await` を使用してください。状態が変化することを前提に、変数へ退避した `status` の値へ依存しないようにしてください。
+
+## よくある落とし穴 [#pitfalls]
+
+- **`PromiseLike` を `NinjaPromise.resolve()` に渡した場合の型の乖離**: `NinjaPromise.resolve()` の型は `FulfilledNinjaPromise<Awaited<T>>` ですが、実行時に `PromiseLike` を渡すと、解決元が確定するまでは `"pending"` になり、解決元が拒否されれば `"rejected"` になります。そのため、`status === "rejected"` の比較が TypeScript に不可能と判定されることがあります。詳細は[ベストプラクティス](/guides/best-practices#adoption-typing)を参照してください。
+- **`then()` のコールバックは同期的に実行されない**: 確定済みのインスタンスであっても、`then()` のコールバックはマイクロタスクで非同期に実行されます。`then()` の直後の戻り値は常に `"pending"` です。
+- **`catch()` / `finally()` がない**: `NinjaPromise` には `catch()` と `finally()` はありません。拒否を処理するには `then(null, onrejected)`、`await` と `try` / `catch`、または `toPromise().catch(...)` を使用します。
+- **拒否状態の放置**: `NinjaPromise` にはネイティブの `Promise` の `unhandledrejection` に相当する通知はありません。拒否状態のインスタンスは必ず処理してください。
+- **`pending` のまま残る可能性**: 何も確定させないインスタンスは永遠に `"pending"` のままです。`"rejected"` にならないことを確認するだけでなく、確定する手段があることも確認してください。
+- **`reason` の未検証**: `reason` は `unknown` です。`Error` であると決めつけずに型を確認してください。

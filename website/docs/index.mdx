@@ -1,23 +1,64 @@
 ---
 title: "ninja-promise"
-description: "非同期処理の状態を同期的に参照できる Promise ライクなクラスです。"
+description: "非同期処理の状態を同期的に参照できる Promise ライクなクラスを提供する JavaScript / TypeScript ライブラリです。"
 ---
 
-`ninja-promise` は、`"pending"` / `"fulfilled"` / `"rejected"` の 3 つの状態を `status` プロパティーで同期的に参照できる `PromiseLike` な JavaScript / TypeScript クラスです。
+`ninja-promise` は、`"pending"` / `"fulfilled"` / `"rejected"` の 3 つの状態を `status` プロパティーから同期的に参照できる `PromiseLike` なクラス `NinjaPromise` を提供する ESM パッケージです。コールバックや同期処理の結果を `Promise` として扱いながら、その場で状態を確認できます。Node.js とモダンブラウザーのどちらでも動作します。
 
-## インストール
+## 特徴 [#features]
 
-```sh
-pnpm add ninja-promise
+<CardGroup cols={2}>
+  <Card title="状態の同期的な確認" href="/guides/type-guards#discriminated-union" icon="eye">
+    `status` は `"pending"` / `"fulfilled"` / `"rejected"` を同期的に返します。`status` で分岐すると `value` と `reason` に型安全にアクセスできます。
+  </Card>
+  <Card title="確定済み Promise の作成" href="/guides/static-methods#resolve" icon="zap">
+    `NinjaPromise.resolve()` と `NinjaPromise.reject()` で、すでに確定したインスタンスを即座に作成できます。
+  </Card>
+  <Card title="コールバック API のラップ" href="/guides/static-methods#with-resolvers" icon="phone-call">
+    `NinjaPromise.withResolvers()` を使うと、コールバックから外部的に解決・拒否できる `NinjaPromise` を作成できます。
+  </Card>
+  <Card title="同期処理と例外のラップ" href="/guides/static-methods#try" icon="shield-check">
+    `NinjaPromise.try()` は同期関数の戻り値と同期例外を統一的に `NinjaPromise` として扱います。
+  </Card>
+  <Card title="標準 Promise との相互運用" href="/guides/promise-interop" icon="repeat">
+    `then()` と `toPromise()` により、標準の `Promise` と `await` のどちらとも相互運用できます。
+  </Card>
+  <Card title="型安全な判別共用体" href="/guides/type-guards" icon="braces">
+    `NinjaPromise<T>` は状態ごとの 3 つのインターフェースの判別共用体として型付けされています。
+  </Card>
+</CardGroup>
+
+## クイックスタート [#quick-start]
+
+```package-install
+npm i ninja-promise
 ```
 
-## 基本的な使い方
+`NinjaPromise.resolve()` で確定済みのインスタンスを作成し、`status` を同期的に確認する最小の例です。
 
-```ts
+```ts quick-start.ts lineNumbers
 import { NinjaPromise } from "ninja-promise";
 
-const resolved = NinjaPromise.resolve("完了");
-if (resolved.status === "fulfilled") {
-  console.log(resolved.value);
+const promise = NinjaPromise.resolve("完了");
+
+if (promise.status === "fulfilled") {
+  console.log(promise.value); // "完了"
 }
 ```
+
+## 次のステップ [#next-steps]
+
+<CardGroup cols={2}>
+  <Card title="はじめに" href="/getting-started" icon="rocket">
+    ランタイム要件（ESM-only・Node.js >= 22・モダンブラウザー）とインストール方法を確認します。
+  </Card>
+  <Card title="クイックスタート" href="/getting-started/quick-start" icon="play">
+    状態の確認、確定済み Promise の作成、コールバックのラップなどを実際に動くコードで学びます。
+  </Card>
+  <Card title="ガイド一覧" href="/guides" icon="book-open">
+    状態モデルと、型ガード・静的メソッド・標準 Promise との相互運用などの詳細ガイドへ進みます。
+  </Card>
+  <Card title="API リファレンス" href="/api" icon="code">
+    エクスポート一覧、型定義、シグネチャ、動作仕様を確認します。
+  </Card>
+</CardGroup>

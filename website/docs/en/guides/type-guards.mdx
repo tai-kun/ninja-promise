@@ -1,0 +1,130 @@
+---
+title: Type Guards
+description: Inspect NinjaPromise status synchronously, narrow the discriminated union, safely access value and reason, and treat status as a snapshot.
+---
+
+## Synchronous Status Inspection [#synchronous-status]
+
+The `status` getter returns `"pending"`, `"fulfilled"`, or `"rejected"` synchronously. You do not need to `await` the promise or attach a callback to discover its current state.
+
+```ts inspect-status.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function report<T>(promise: NinjaPromise<T>): void {
+  if (promise.status === "pending") {
+    console.log("still running");
+  } else if (promise.status === "fulfilled") {
+    console.log("succeeded:", promise.value);
+  } else {
+    console.log("failed:", promise.reason);
+  }
+}
+
+report(NinjaPromise.resolve("done"));
+report(NinjaPromise.reject(new Error("boom")));
+report(new NinjaPromise<unknown>(() => {}));
+```
+
+This synchronous observation is useful when you need to update UI or make routing decisions based on whether work has already completed before you await it.
+
+## Type Guards and Discriminated Union [#discriminated-union]
+
+`NinjaPromise<T>` is a discriminated union of three interfaces, each with a literal `status` property:
+
+```ts
+type NinjaPromise<T> =
+  | PendingNinjaPromise<T>
+  | FulfilledNinjaPromise<T>
+  | RejectedNinjaPromise<T>;
+
+interface PendingNinjaPromise<T> {
+  status: "pending";
+}
+
+interface FulfilledNinjaPromise<T> {
+  status: "fulfilled";
+  value: T;
+}
+
+interface RejectedNinjaPromise<T = never> {
+  status: "rejected";
+  reason: unknown;
+}
+```
+
+Checking `status` narrows the union automatically in `if`, `switch`, and ternary expressions:
+
+```ts names.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function describe<T>(promise: NinjaPromise<T>): string {
+  switch (promise.status) {
+    case "pending":
+      return "pending";
+    case "fulfilled":
+      return `fulfilled: ${String(promise.value)}`;
+    case "rejected":
+      return `rejected: ${String(promise.reason)}`;
+  }
+}
+
+const result = describe(NinjaPromise.resolve(7));
+console.log(result); // "fulfilled: 7"
+```
+
+TypeScript only allows `value` access inside the `"fulfilled"` branch and `reason` access inside the `"rejected"` branch. In the `"pending"` branch, neither property exists on the type.
+
+## Safely Accessing value and reason [#safe-access]
+
+When the status is `"fulfilled"`, `value` has type `T`. When the status is `"rejected"`, `reason` has type `unknown`. Narrow `reason` before reading any properties, for example with `instanceof Error`:
+
+```ts safe-access.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function failureMessage(promise: NinjaPromise<unknown>): string | undefined {
+  if (promise.status !== "rejected") {
+    return undefined;
+  }
+
+  return promise.reason instanceof Error
+    ? promise.reason.message
+    : String(promise.reason);
+}
+
+console.log(failureMessage(NinjaPromise.reject(new Error("not found")))); // "not found"
+console.log(failureMessage(NinjaPromise.reject("timeout"))); // "timeout"
+console.log(failureMessage(NinjaPromise.resolve("ok") as NinjaPromise<unknown>)); // undefined
+```
+
+Avoid casting `reason` to `Error` without a runtime check. Rejection reasons can be any value, including strings, numbers, plain objects, or `undefined`.
+
+## Treat Status as a Snapshot [#snapshot]
+
+Reading `status` gives you the state at that moment, not a lasting guarantee. A `"pending"` promise can settle later, and a settled promise stays settled. Always read `status` again after asynchronous boundaries instead of caching its value across `await` or timers.
+
+```ts snapshot.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = new NinjaPromise<string>((resolve) => {
+  setTimeout(() => resolve("finished"), 100);
+});
+
+if (promise.status === "pending") {
+  console.log("before await: pending");
+}
+
+await promise;
+console.log("after await:", promise.status); // "fulfilled"
+console.log(promise.status === "fulfilled" && promise.value); // "finished"
+```
+
+Do not wait for a pending promise with a spin loop or polling interval. Use `then()` or `await` so your code resumes when the promise actually settles. Also avoid relying on TypeScript's narrowing of `status` after an `await`: read `promise.status` again before accessing `value` or `reason`.
+
+## Common Pitfalls [#pitfalls]
+
+- **Accessing `value` or `reason` without narrowing**: `value` only exists on `FulfilledNinjaPromise<T>`, and `reason` only exists on `RejectedNinjaPromise<T>`. Check `status` first.
+- **Assuming `reason` is an `Error`**: The type is `unknown`. Use `instanceof Error` or a custom type guard before reading properties.
+- **Caching `status` across asynchronous work**: A single check is a snapshot. Re-check `status` whenever the promise may have settled in the meantime.
+- **Assuming `NinjaPromise.resolve(promiseLike)` is synchronous**: Passing a `PromiseLike` returns an instance that is `"pending"` until the source settles, even though its static type is `FulfilledNinjaPromise<Awaited<T>>`. See [Type Caveat When Passing a PromiseLike to resolve](/guides/best-practices#adoption-typing).
+- **Expecting `.catch()` or `.finally()`**: `NinjaPromise` only provides `then()` and `toPromise()`. Use `then(null, onrejected)`, `await` with `try`/`catch`, or `toPromise().catch(...)`. See [Why There Is No catch() or finally()](/guides/promise-interop#no-catch-finally).
+- **Relying on `unhandledrejection`**: `NinjaPromise` does not emit native unhandled rejection events. Handle rejections explicitly. See [Always Handle Rejections](/guides/best-practices#handle-rejections).

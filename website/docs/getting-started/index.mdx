@@ -1,38 +1,81 @@
 ---
 title: はじめに
-description: "ninja-promise のインストール方法と基本的な使い方を説明します。"
+description: ninja-promise の概要、ESM-only や Node.js 22 以上、モダンブラウザーなどのランタイム要件、インストール手順、インポート方法を説明します。
 ---
 
-`ninja-promise` は、非同期処理の状態（`"pending"` / `"fulfilled"` / `"rejected"`）を `status` プロパティーから同期的に参照できる `PromiseLike` なクラスです。
+## 概要 [#overview]
 
-## インストール
+`ninja-promise` は、非同期処理の状態を同期的に参照できる `PromiseLike` なクラス `NinjaPromise` を提供するパッケージです。状態は `"pending"` / `"fulfilled"` / `"rejected"` の 3 つで、`status` プロパティーからいつでも同期的に参照できます。コールバック API や同期処理を `Promise` として扱いながら、呼び出し直後に状態を確認したい場面で役立ちます。
 
-```sh
-pnpm add ninja-promise
+## ランタイム要件 [#requirements]
+
+`ninja-promise` を利用する前に、次の環境要件を満たしていることを確認してください。
+
+| 項目 | 要件 | 補足 |
+| --- | --- | --- |
+| モジュール形式 | ESM-only（`"type": "module"`） | CommonJS の `require()` には対応していません。 |
+| Node.js | `>= 22.0.0` | `package.json` の `engines.node` で定義されています。 |
+| ブラウザー | モダンブラウザー | ES モジュールと `queueMicrotask()` が必要です。 |
+| TypeScript | 型定義同梱 | `dist/index.d.ts` がパッケージに含まれています。 |
+
+:::note
+`ninja-promise` は `"sideEffects": false` を宣言したピュア ESM パッケージです。バンドラーによるツリーシェイキングにも対応しています。
+:::
+
+## インストール [#installation]
+
+お好みのパッケージマネージャーで `ninja-promise` をインストールしてください。
+
+```package-install
+npm i ninja-promise
 ```
 
-## 基本的な使い方
+`pnpm` または `npm` を直接使用する場合は、次のコマンドを実行します。
 
-`NinjaPromise.resolve()` や `NinjaPromise.reject()` で確定済みのインスタンスを作成したり、コンストラクターで非同期処理をラップしたりできます。
+<Tabs>
+  <Tab title="pnpm">
+    ```bash
+    pnpm add ninja-promise
+    ```
+  </Tab>
+  <Tab title="npm">
+    ```bash
+    npm install ninja-promise
+    ```
+  </Tab>
+</Tabs>
 
-```ts
+## インポート [#import]
+
+パッケージのルートからは名前付きエクスポート `NinjaPromise` のみが公開されています。デフォルトインポートは使用できないため、必ず名前付きインポートを使用してください。
+
+```ts import.ts lineNumbers
 import { NinjaPromise } from "ninja-promise";
-
-const resolved = NinjaPromise.resolve("完了");
-if (resolved.status === "fulfilled") {
-  console.log(resolved.value); // "完了"
-}
-
-const rejected = NinjaPromise.reject(new Error("失敗"));
-if (rejected.status === "rejected") {
-  console.error(rejected.reason);
-}
-
-const pending = new NinjaPromise<string>((resolve) => {
-  setTimeout(() => resolve("3秒後"), 3000);
-});
-console.log(pending.status); // "pending"
-
-const upper = await pending.then((value) => value.toUpperCase());
-console.log(upper);
 ```
+
+型は `import type` でインポートできます。`NinjaPromise` は値と型の両方として公開されています。
+
+```ts types.ts lineNumbers
+import type {
+  FulfilledNinjaPromise,
+  NinjaPromise,
+  NinjaPromiseConstructor,
+  NinjaPromiseWithResolvers,
+  PendingNinjaPromise,
+  RejectedNinjaPromise,
+} from "ninja-promise";
+```
+
+## 次のステップ [#next-steps]
+
+<CardGroup cols={2}>
+  <Card title="クイックスタート" href="/getting-started/quick-start" icon="play">
+    状態の確認、確定済み Promise の作成、コールバックや同期処理のラップ、`await` による待機を順を追って学びます。
+  </Card>
+  <Card title="ガイド一覧" href="/guides" icon="book-open">
+    状態モデルや型ガード、静的メソッドの詳細仕様を確認します。
+  </Card>
+  <Card title="API リファレンス" href="/api" icon="code">
+    すべてのエクスポート、型定義、シグネチャを確認します。
+  </Card>
+</CardGroup>

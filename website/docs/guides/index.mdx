@@ -1,67 +1,51 @@
 ---
 title: ガイド
-description: "ninja-promise の型ガード、静的メソッド、標準 Promise との相互運用を解説します。"
+description: ninja-promise の状態モデルと、型ガード、静的メソッド、標準 Promise との相互運用、ベストプラクティスを解説するガイド一覧です。
 ---
 
-## 状態の同期的確認と型ガード
+このセクションでは、`ninja-promise` の状態モデルと各機能の挙動を詳しく解説します。
 
-`NinjaPromise<T>` は `PendingNinjaPromise<T>`・`FulfilledNinjaPromise<T>`・`RejectedNinjaPromise<T>` の判別共用体として型付けされています。`status` を分岐条件にすることで、`value` や `reason` へ型安全にアクセスできます。
+## 状態モデル [#state-model]
 
-```ts
-import { NinjaPromise } from "ninja-promise";
+`NinjaPromise<T>` は、`"pending"`・`"fulfilled"`・`"rejected"` の 3 つの状態のいずれかをとります。生成されたインスタンスは `"pending"` から始まり、解決または拒否によって `"fulfilled"` または `"rejected"` へ遷移します。終端状態に到達したインスタンスは、その後に別の状態へ遷移することはありません。
 
-function inspect<T>(promise: NinjaPromise<T>) {
-  switch (promise.status) {
-    case "pending":
-      return "処理中";
-    case "fulfilled":
-      return promise.value;
-    case "rejected":
-      return promise.reason;
-  }
-}
+```mermaid
+stateDiagram-v2
+  [*] --> pending: インスタンス生成
+  pending --> fulfilled: resolve()
+  pending --> rejected: reject() / 同期例外 / 自己解決
+  fulfilled --> [*]
+  rejected --> [*]
 ```
 
-## 外部からの解決・拒否（`NinjaPromise.withResolvers`）
+`status` プロパティーは現在の状態を同期的に返します。`"pending"` の間は `value` も `reason` も存在せず、`"fulfilled"` のときは `value`、`"rejected"` のときは `reason` にアクセスできます。この対応は型の判別共用体として表現されています。
 
-コールバックベースの API をラップする場合は `NinjaPromise.withResolvers()` が便利です。すでに解決または拒否されたあとの呼び出しは静かに無視されます。
+インスタンスの確定は 1 回だけです。確定後に呼ばれた `resolve()` や `reject()` は静かに無視されます。一方で、何も確定させる要素がない `"pending"` のインスタンスは永遠に `"pending"` のままになり得ます。
 
-```ts
-import { NinjaPromise } from "ninja-promise";
+## ガイド一覧 [#guide-list]
 
-const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+<CardGroup cols={2}>
+  <Card title="型ガードと判別共用体" href="/guides/type-guards" icon="filter">
+    `status` による型の絞り込み、`value` と `reason` の安全な扱い、スナップショットとしての注意点を解説します。
+  </Card>
+  <Card title="静的メソッド" href="/guides/static-methods" icon="zap">
+    コンストラクターと `resolve()` / `reject()` / `withResolvers()` / `try()`、確定と解決の継承の挙動を解説します。
+  </Card>
+  <Card title="標準 Promise との相互運用" href="/guides/promise-interop" icon="repeat">
+    `then()` の非同期実行、`toPromise()` と `await`、`catch()` / `finally()` の代替手段を解説します。
+  </Card>
+  <Card title="ベストプラクティス" href="/guides/best-practices" icon="check-circle">
+    executor の同期実行、拒否の処理、同期例外やコールバックのラップ、ネイティブ Promise との使い分けを解説します。
+  </Card>
+</CardGroup>
 
-resolve("最初の値");
-resolve("2回目は無視される");
-reject(new Error("拒否も無視される"));
+## 次のステップ [#next-steps]
 
-console.log(promise.status); // "fulfilled"
-```
-
-## 同期・非同期処理のラップ（`NinjaPromise.try`）
-
-`NinjaPromise.try()` は、同期関数の戻り値・同期例外・`PromiseLike` のいずれも統一的に `NinjaPromise` として扱います。
-
-```ts
-import { NinjaPromise } from "ninja-promise";
-
-const parsed = NinjaPromise.try(() => JSON.parse('{"ok":true}'));
-console.log(parsed.status); // "fulfilled"
-
-const failed = NinjaPromise.try(() => JSON.parse("invalid"));
-console.log(failed.status); // "rejected"
-```
-
-## 標準 `Promise` との相互運用
-
-`then()` でマイクロタスクとして後続処理をつなげられるほか、`toPromise()` でネイティブの `Promise` へ変換できます。
-
-```ts
-import { NinjaPromise } from "ninja-promise";
-
-const ninjaPromise = NinjaPromise.resolve(5).then((value) => value * 2);
-const nativePromise = ninjaPromise.toPromise();
-
-console.log(nativePromise instanceof Promise); // true
-console.log(await nativePromise); // 10
-```
+<CardGroup cols={2}>
+  <Card title="API リファレンス" href="/api" icon="code">
+    すべてのエクスポート、型定義、シグネチャ、動作仕様を確認します。
+  </Card>
+  <Card title="クイックスタート" href="/getting-started/quick-start" icon="play">
+    実際に動くコード例で基本的な使い方を確認します。
+  </Card>
+</CardGroup>

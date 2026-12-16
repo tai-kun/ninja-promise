@@ -1,0 +1,188 @@
+---
+title: Best Practices
+description: Recommended patterns for synchronous executors, rejection handling, try(), withResolvers(), status snapshots, native Promise usage, and PromiseLike adoption typing.
+---
+
+## Keep the Executor Synchronous [#sync-executor]
+
+The constructor executor runs synchronously, and its return value is ignored. Do not pass an `async` function as the executor.
+
+```ts BAD async-executor.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const bad = new NinjaPromise<number>(async (resolve) => {
+  const value = await Promise.resolve(21);
+  resolve(value * 2);
+});
+```
+
+In this pattern, the returned `Promise` from the `async` function is ignored. If an exception occurs inside the async executor before `resolve()` or `reject()` runs, it is not propagated to the `NinjaPromise`; the instance stays `"pending"`, and the ignored native promise may cause an unhandled rejection on the host side.
+
+Use `withResolvers()` with an explicit callback or call `NinjaPromise.try()` with an async function instead:
+
+```ts GOOD sync-executor.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve, reject } = NinjaPromise.withResolvers<number>();
+
+Promise.resolve(21)
+  .then((value) => resolve(value * 2))
+  .catch(reject);
+
+console.log(promise.status); // "pending"
+console.log(await promise); // 42
+```
+
+For `Promise.try()`-style wrapping, pass the async function to `NinjaPromise.try()` directly:
+
+```ts GOOD try-async.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = NinjaPromise.try(async () => {
+  const value = await Promise.resolve(21);
+  return value * 2;
+});
+
+console.log(await promise); // 42
+```
+
+## Always Handle Rejections [#handle-rejections]
+
+`NinjaPromise` does not emit an `unhandledrejection` event. A rejected instance that nobody inspects or awaits fails silently, so handle every rejection explicitly.
+
+```ts handle-rejections.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const rejected = NinjaPromise.reject(new Error("failed"));
+
+if (rejected.status === "rejected") {
+  console.error(rejected.reason);
+}
+
+const handled = NinjaPromise.reject(new Error("recovered")).then(null, (reason) => {
+  console.error(reason);
+  return "fallback";
+});
+
+console.log(await handled); // "fallback"
+```
+
+Choose the handling style that fits your context:
+
+- Branch on `promise.status === "rejected"` when you need synchronous inspection.
+- Use `promise.then(null, onrejected)` when continuing a chain.
+- Use `try { await promise; } catch (error) { ... }` in async functions.
+- Use `promise.toPromise().catch(...)` when working with native Promise APIs.
+- Remember that `.finally()` is for cleanup and does not handle rejections; use `.catch()` for that.
+
+## Wrap Synchronous Exceptions with try() [#use-try]
+
+When a synchronous function may throw, `NinjaPromise.try()` turns both its return value and its exceptions into a single `NinjaPromise`.
+
+```ts use-try.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function parseJson(input: string): unknown {
+  return JSON.parse(input);
+}
+
+const ok = NinjaPromise.try(parseJson, '{"ok":true}');
+const failed = NinjaPromise.try(parseJson, "{");
+
+console.log(ok.status); // "fulfilled"
+console.log(failed.status); // "rejected"
+
+if (failed.status === "rejected" && failed.reason instanceof SyntaxError) {
+  console.log("Invalid JSON");
+}
+```
+
+Arguments after the callback are forwarded to it unchanged, and the wrapped instance is already settled when `try()` returns for synchronous outcomes. If the callback returns a thenable, adoption proceeds asynchronously.
+
+## Wrap Callback APIs with withResolvers() [#use-with-resolvers]
+
+Prefer `NinjaPromise.withResolvers()` over `new NinjaPromise()` when bridging callback-based APIs. It gives you standalone `resolve` and `reject` functions and keeps the promise creation separate from callback scheduling.
+
+```ts use-with-resolvers.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function loadConfig(): NinjaPromise<string> {
+  const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+  readConfigFile((error, data) => {
+    if (error) {
+      reject(error);
+    } else {
+      resolve(data);
+    }
+  });
+
+  return promise;
+}
+
+const config = loadConfig();
+if (config.status === "pending") {
+  showLoadingIndicator();
+}
+```
+
+Subsequent `resolve()` or `reject()` calls after settlement are ignored, so the first outcome wins. Resolving with the promise itself rejects with a `TypeError`.
+
+## Treat Status as a Snapshot [#status-snapshot]
+
+`status` reports the state at the instant you read it. Do not assume a `"pending"` promise is still pending after an `await`, a callback, or a timer.
+
+```ts status-snapshot.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = new NinjaPromise<string>((resolve) => {
+  setTimeout(() => resolve("done"), 50);
+});
+
+const initialStatus = promise.status;
+console.log(initialStatus); // "pending"
+
+await promise;
+
+console.log(promise.status); // "fulfilled"
+if (promise.status === "fulfilled") {
+  console.log(promise.value); // "done"
+}
+```
+
+Do not wait for settlement with a busy loop or polling interval. Use `then()` or `await`. When you need the state after an asynchronous boundary, read `status` again and narrow from that fresh read.
+
+## Choose Native Promise When Appropriate [#native-promise]
+
+Use `NinjaPromise` when you specifically need synchronous state inspection or a `Promise.try()` equivalent with synchronous state. If a native `Promise` is sufficient, prefer it—it is built into the language and supports `.catch()` and `.finally()` directly.
+
+```ts native-promise.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const data = await fetch("https://example.com/data").then((response) => response.json());
+
+const result = NinjaPromise.try(() => data.length);
+if (result.status === "fulfilled") {
+  console.log(result.value);
+}
+```
+
+Use `toPromise()` at boundaries that require a real `Promise` instance or native `.catch()` / `.finally()` helpers.
+
+## Type Caveat When Passing a PromiseLike to resolve [#adoption-typing]
+
+`NinjaPromise.resolve<T>(value: T)` is typed as returning `FulfilledNinjaPromise<Awaited<T>>` for every value, including thenables. At runtime, adopting a `PromiseLike` can produce `"pending"` and `"rejected"` instances.
+
+```ts adoption-typing.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const adopted = NinjaPromise.resolve(Promise.resolve("later"));
+console.log(adopted.status); // "pending"
+
+const rejectedSource = NinjaPromise.resolve(Promise.reject(new Error("boom")));
+console.log(rejectedSource.status); // "pending"
+```
+
+For the first example, the static type is `FulfilledNinjaPromise<string>`, yet `status` is `"pending"` until the native promise settles. For the second, TypeScript may treat the eventual `status === "rejected"` comparison as impossible even though the instance rejects at runtime.
+
+Do not treat a promise created from a `PromiseLike` as already fulfilled. When adopting a `PromiseLike`, either check `status` at runtime or handle the outcome with `await` and `try`/`catch`. See [NinjaPromise.resolve()](/guides/static-methods#resolve) for the runtime adoption rules.

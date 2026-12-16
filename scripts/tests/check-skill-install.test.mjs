@@ -10,7 +10,7 @@ import { ROOT } from "../lib/project-paths.mjs";
 
 const EXPECTED = {
   mode: "copy",
-  path: "/tmp/example/.agents/skills/i18n-error-base",
+  path: "/tmp/example/.agents/skills/ninja-promise",
   agent: "universal",
   scope: "project",
   skill: SKILL_NAME,
@@ -98,7 +98,7 @@ void describe("verifySkillInstall", () => {
 
     assert.strictEqual(result.source.type, "local");
     assert.strictEqual(skill.name, SKILL_NAME);
-    assert.match(skill.description, /i18n-error-base/u);
+    assert.match(skill.description, /NinjaPromise/u);
   });
 
   void test("カスタム root のスキルを一時ディレクトリーへインストールできる", async () => {

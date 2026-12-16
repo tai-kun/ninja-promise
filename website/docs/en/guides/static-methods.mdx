@@ -1,0 +1,214 @@
+---
+title: Static Methods
+description: Reference for the NinjaPromise constructor, resolve(), reject(), withResolvers(), try(), single settlement, and thenable adoption.
+---
+
+## Constructor [#constructor]
+
+Create a `NinjaPromise` with an executor function that receives `resolve` and `reject`:
+
+```ts constructor.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = new NinjaPromise<string>((resolve, reject) => {
+  setTimeout(() => resolve("done"), 100);
+});
+
+console.log(promise.status); // "pending"
+```
+
+The executor runs synchronously inside the constructor. Calling `resolve(value)` or `reject(reason)` synchronously settles the instance immediately, so `status` already reflects the result when the constructor returns.
+
+```ts sync-executor.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const fulfilled = new NinjaPromise<number>((resolve) => {
+  resolve(10);
+});
+console.log(fulfilled.status); // "fulfilled"
+
+const rejected = new NinjaPromise<number>((_resolve, reject) => {
+  reject(new Error("bad input"));
+});
+console.log(rejected.status); // "rejected"
+```
+
+If the executor throws synchronously, the instance becomes rejected with the thrown value as its reason:
+
+```ts throwing-executor.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const failed = new NinjaPromise<number>(() => {
+  throw new Error("initialization failed");
+});
+
+console.log(failed.status); // "rejected"
+console.log(failed.status === "rejected" && failed.reason); // Error: initialization failed
+```
+
+Passing a `PromiseLike` to `resolve()` adopts its settlement recursively. See [Adoption and Special Cases](#adoption).
+
+:::warning
+Keep the executor synchronous. If you pass an `async` function as the executor, its returned `Promise` is ignored, and exceptions thrown inside are not propagated as a rejection of the `NinjaPromise`. For asynchronous work, use `NinjaPromise.withResolvers()` instead. See [Keep the Executor Synchronous](/guides/best-practices#sync-executor).
+:::
+
+## NinjaPromise.resolve() [#resolve]
+
+Creates a new instance from a value or `PromiseLike`.
+
+```ts resolve.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const noArgs = NinjaPromise.resolve();
+console.log(noArgs.status); // "fulfilled"
+console.log(noArgs.value); // undefined
+
+const withValue = NinjaPromise.resolve("hello");
+console.log(withValue.status); // "fulfilled"
+console.log(withValue.value); // "hello"
+
+const fromPromise = NinjaPromise.resolve(Promise.resolve("later"));
+console.log(fromPromise.status); // "pending"
+```
+
+Calling `resolve()` with no argument returns a `FulfilledNinjaPromise<undefined>`. Passing a non-thenable value returns an instance that is fulfilled immediately. Passing a `PromiseLike` recursively adopts its fulfillment value or rejection reason:
+
+- A native `Promise` settles asynchronously, so the returned instance stays `"pending"` until the source settles.
+- A custom thenable that invokes its callbacks synchronously may settle the returned instance immediately.
+- If the thenable's `then` method throws, the returned instance rejects with that error.
+
+The TypeScript signature is `resolve<T>(value: T): FulfilledNinjaPromise<Awaited<T>>`, so passing a `PromiseLike` produces a static type that does not reflect the pending or rejected runtime states. See [Type Caveat When Passing a PromiseLike to resolve](/guides/best-practices#adoption-typing).
+
+## NinjaPromise.reject() [#reject]
+
+Creates an instance that is immediately rejected with the given reason.
+
+```ts reject.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const rejected = NinjaPromise.reject(new Error("failed"));
+console.log(rejected.status); // "rejected"
+console.log(rejected.status === "rejected" && rejected.reason); // Error: failed
+
+const noReason = NinjaPromise.reject();
+console.log(noReason.status === "rejected" && noReason.reason); // undefined
+```
+
+The reason parameter is optional and typed as `unknown`. When omitted, the promise is rejected with `undefined`.
+
+## NinjaPromise.withResolvers() [#with-resolvers]
+
+Returns an object containing a new pending `NinjaPromise` plus the `resolve` and `reject` functions that control it.
+
+```ts with-resolvers.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function readFileAsync(path: string): NinjaPromise<string> {
+  const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+  legacyReadFile(path, (error, content) => {
+    if (error) {
+      reject(error);
+    } else {
+      resolve(content);
+    }
+  });
+
+  return promise;
+}
+
+const file = readFileAsync("config.json");
+console.log(file.status); // "pending"
+
+const content = await file;
+console.log(content);
+```
+
+- The returned `promise` always starts in the `"pending"` state.
+- Later `resolve()` or `reject()` calls after the promise has settled are ignored.
+- Resolving the promise with itself, such as `resolve(promise)`, rejects it with a `TypeError` whose message is `"Chaining cycle detected for NinjaPromise"`.
+
+## NinjaPromise.try() [#try]
+
+Invokes a callback synchronously and wraps its return value, synchronous exception, or returned thenable in a `NinjaPromise`.
+
+```ts try.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function parseJson(input: string): unknown {
+  return JSON.parse(input);
+}
+
+const parsed = NinjaPromise.try(parseJson, '{"ok":true}');
+console.log(parsed.status); // "fulfilled"
+console.log(parsed.status === "fulfilled" && parsed.value); // { ok: true }
+
+const failed = NinjaPromise.try(parseJson, "{");
+console.log(failed.status); // "rejected"
+console.log(failed.status === "rejected" && failed.reason); // SyntaxError
+```
+
+- `callbackFn` is invoked synchronously, and any extra arguments are forwarded unchanged.
+- If the return value is not a thenable, the instance fulfills immediately with that value.
+- If `callbackFn` throws synchronously, the instance is immediately rejected with the thrown value.
+- If the return value is a thenable, its settlement is adopted asynchronously. For a native `Promise`, the returned instance starts `"pending"`.
+
+```ts try-async.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const pending = NinjaPromise.try(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  return "done";
+});
+
+console.log(pending.status); // "pending"
+console.log(await pending); // "done"
+```
+
+## Settlement Happens Only Once [#settle-once]
+
+Every `NinjaPromise` settles at most once. Once it is `"fulfilled"` or `"rejected"`, any subsequent `resolve()` or `reject()` call is silently ignored without throwing.
+
+```ts settle-once.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+resolve("first");
+resolve("second");
+reject(new Error("ignored"));
+
+console.log(promise.status); // "fulfilled"
+console.log(promise.status === "fulfilled" && promise.value); // "first"
+```
+
+The same rule applies to calls made through the constructor's resolver functions and to asynchronous adoption. Conversely, an instance left `"pending"` with nothing that can trigger settlement remains `"pending"` forever; there is no timeout or automatic cancellation.
+
+## Adoption and Special Cases [#adoption]
+
+Passing a `PromiseLike` to `resolve()` (or returning one from `try()`) adopts that source's outcome recursively:
+
+- **Nested thenables**: If the source fulfills with another thenable, adoption continues until a non-thenable value is reached. The final value becomes `value`.
+- **Native `Promise`**: Remains `"pending"` until the source settles. If the source rejects, the `NinjaPromise` becomes `"rejected"` with the same reason.
+- **Synchronous thenable**: A custom thenable that invokes its callbacks synchronously may settle the `NinjaPromise` immediately during `resolve()`.
+- **Throwing thenable**: If calling the thenable's `then` method throws, the `NinjaPromise` rejects with that error.
+- **Self-resolution cycles**: Resolving a promise with itself rejects it with `new TypeError("Chaining cycle detected for NinjaPromise")`.
+- **Late callbacks**: Once settled, additional calls from the thenable's callbacks are ignored.
+
+```ts thenable.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const synchronousThenable = {
+  then(onfulfilled: (value: string) => void) {
+    onfulfilled("immediate");
+  },
+};
+
+const promise = NinjaPromise.resolve(synchronousThenable);
+console.log(promise.status); // "fulfilled"
+console.log(promise.status === "fulfilled" && promise.value); // "immediate"
+```
+
+:::note
+Adoption is not limited to `resolve()` and `try()`. Callbacks passed to `then()` may also return a `PromiseLike`, which the next `NinjaPromise` adopts. See [Promise Interoperability](/guides/promise-interop#to-promise).
+:::

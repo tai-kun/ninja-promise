@@ -1,23 +1,76 @@
 ---
-title: "ninja-promise"
-description: "A Promise-like class with synchronous status inspection."
+title: ninja-promise
+description: A Promise-like TypeScript class whose pending, fulfilled, or rejected state can be inspected synchronously.
 ---
 
-`ninja-promise` is a `PromiseLike` JavaScript / TypeScript class whose state (`"pending"`, `"fulfilled"`, or `"rejected"`) can be inspected synchronously via its `status` property.
+`ninja-promise` is an ESM package that provides the Promise-like class `NinjaPromise`. Its current state—`"pending"`, `"fulfilled"`, or `"rejected"`—can be read synchronously from the `status` property, so you can turn callbacks or synchronous work into a Promise while inspecting its state on the spot. `NinjaPromise` implements `PromiseLike` and interoperates with `await`, `then` chains, and `Promise.resolve()` in both Node.js and browsers.
 
-## Installation
+## Features [#features]
 
-```sh
-pnpm add ninja-promise
+<CardGroup cols={2}>
+  <Card title="Synchronous Status Inspection" href="/guides/type-guards#synchronous-status" icon="eye">
+    Read `status` synchronously to branch on `"pending"`, `"fulfilled"`, or `"rejected"` before awaiting anything.
+  </Card>
+  <Card title="Type-Safe Narrowing" href="/guides/type-guards#discriminated-union" icon="shield-check">
+    `NinjaPromise<T>` is a discriminated union, so checking `status` safely exposes `value` or `reason`.
+  </Card>
+  <Card title="Static Methods" href="/guides/static-methods" icon="wrench">
+    Create settled promises with `resolve()` and `reject()`, settle externally with `withResolvers()`, or wrap synchronous work with `try()`.
+  </Card>
+  <Card title="Native Promise Interop" href="/guides/promise-interop#to-promise" icon="repeat">
+    Use `then()` chains and `await` directly, or convert to a native `Promise<T>` with `toPromise()`.
+  </Card>
+  <Card title="Best Practices" href="/guides/best-practices#sync-executor" icon="lightbulb">
+    Learn safe patterns for exception handling, callback wrapping, rejection handling, and status snapshots.
+  </Card>
+  <Card title="API Reference" href="/api" icon="code">
+    Review exact signatures for the constructor, static methods, instance members, and exported types.
+  </Card>
+</CardGroup>
+
+## Quick Start [#quick-start]
+
+Install the package with your preferred package manager.
+
+```package-install
+npm i ninja-promise
 ```
 
-## Basic Usage
+Create settled promises, wrap asynchronous work, and observe state synchronously.
 
-```ts
+```ts quick-start.ts lineNumbers
 import { NinjaPromise } from "ninja-promise";
 
-const resolved = NinjaPromise.resolve("done");
-if (resolved.status === "fulfilled") {
-  console.log(resolved.value);
-}
+const fulfilled = NinjaPromise.resolve("done");
+console.log(fulfilled.status); // "fulfilled"
+console.log(fulfilled.status === "fulfilled" && fulfilled.value); // "done"
+
+const rejected = NinjaPromise.reject(new Error("failed"));
+console.log(rejected.status); // "rejected"
+console.log(rejected.status === "rejected" && rejected.reason); // Error: failed
+
+const pending = new NinjaPromise<string>((resolve) => {
+  setTimeout(() => resolve("after 3s"), 3000);
+});
+console.log(pending.status); // "pending"
+
+const upper = await pending.then((value) => value.toUpperCase());
+console.log(upper); // "AFTER 3S"
 ```
+
+## Next Steps [#next-steps]
+
+<CardGroup cols={2}>
+  <Card title="Getting Started" href="/getting-started" icon="rocket">
+    Check runtime requirements, install the package, and review the recommended import style.
+  </Card>
+  <Card title="Quick Start" href="/getting-started/quick-start" icon="play">
+    Walk through status inspection, settled promises, callback wrapping, synchronous exceptions, and `await`.
+  </Card>
+  <Card title="Guides" href="/guides" icon="book-open">
+    Explore the state model, type guards, static methods, Promise interoperability, and best practices.
+  </Card>
+  <Card title="API Reference" href="/api" icon="code">
+    Browse every export, type definition, signature, and behavioral note.
+  </Card>
+</CardGroup>

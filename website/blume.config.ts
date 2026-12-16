@@ -10,11 +10,21 @@ export default defineConfig({
   integrations: [typeTableDetailsIds(), routeByBrowserLanguage()],
 
   title: PROJECT_NAME,
-  description: `Documentation for ${PROJECT_NAME}`,
+  description:
+    "非同期処理の状態を同期的に参照できる Promise ライクなクラス ninja-promise の公式ドキュメントです。",
 
   github: {
+    dir: "website",
     repo: GITHUB_REPO,
     owner: GITHUB_OWNER,
+  },
+
+  agents: {
+    skills: "../skills",
+    llmsTxt: {
+      details:
+        "非同期処理の状態を同期的に確認したいときや、NinjaPromise の API と挙動を確認したいときに参照してください。",
+    },
   },
 
   content: {

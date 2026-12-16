@@ -1,0 +1,191 @@
+---
+title: クイックスタート
+description: 状態の同期的な確認、確定済み Promise の作成、コールバックや同期処理のラップ、Promise としての待機と変換を実際のコード例で解説します。
+---
+
+このページでは、`NinjaPromise` の基本的な使い方を実際に動くコード例で確認します。
+
+## 状態を同期的に確認する [#inspect-status]
+
+`NinjaPromise` の `status` プロパティーは、`"pending"` / `"fulfilled"` / `"rejected"` のいずれかを同期的に返します。`status` で分岐すると、`value` や `reason` に安全にアクセスできます。
+
+```ts inspect-status.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = NinjaPromise.resolve(42);
+
+console.log(promise.status); // "fulfilled"
+
+if (promise.status === "fulfilled") {
+  console.log(promise.value); // 42
+}
+```
+
+## 既に確定した Promise を作成する [#settled-promises]
+
+`NinjaPromise.resolve()` は引数の値で解決済みのインスタンスを、`NinjaPromise.reject()` は指定した理由で拒否済みのインスタンスを返します。どちらも呼び出した時点で即座に確定しています。
+
+```ts settled-promises.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const resolved = NinjaPromise.resolve("完了");
+console.log(resolved.status); // "fulfilled"
+
+if (resolved.status === "fulfilled") {
+  console.log(resolved.value); // "完了"
+}
+
+const error = new Error("失敗");
+const rejected = NinjaPromise.reject(error);
+console.log(rejected.status); // "rejected"
+
+if (rejected.status === "rejected") {
+  console.error(rejected.reason); // Error: 失敗
+}
+```
+
+`NinjaPromise.resolve()` を引数なしで呼び出すと、`value` が `undefined` の解決済みインスタンスを返します。
+
+```ts resolve-empty.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const empty = NinjaPromise.resolve();
+console.log(empty.status); // "fulfilled"
+console.log(empty.value); // undefined
+```
+
+## コールバックをラップする [#wrap-callbacks]
+
+`NinjaPromise.withResolvers()` は、`promise` と、それを外部から解決・拒否するための `resolve` / `reject` 関数を返します。コールバックベースの API を `NinjaPromise` に変換するのに適しています。生成直後の `promise` は `"pending"` です。
+
+```ts wrap-callbacks.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function readConfig(callback: (error: Error | null, data?: string) => void): void {
+  setTimeout(() => callback(null, "config-data"), 10);
+}
+
+function loadConfig(): NinjaPromise<string> {
+  const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+  readConfig((error, data) => {
+    if (error) {
+      reject(error);
+    } else {
+      resolve(data ?? "");
+    }
+  });
+
+  return promise;
+}
+
+const config = loadConfig();
+console.log(config.status); // "pending"
+
+if (config.status === "pending") {
+  console.log("読み込み中です");
+}
+
+console.log(await config.toPromise()); // "config-data"
+```
+
+確定後に `resolve()` や `reject()` を呼び出しても無視されます。また、`resolve(promise)` のように自分自身を解決しようとすると、`TypeError` で拒否されます。
+
+```ts settle-once.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+resolve("最初の値");
+resolve("2 回目は無視される");
+reject(new Error("この拒否も無視される"));
+
+console.log(promise.status); // "fulfilled"
+if (promise.status === "fulfilled") {
+  console.log(promise.value); // "最初の値"
+}
+```
+
+## 同期処理と例外をラップする [#wrap-sync-code]
+
+`NinjaPromise.try()` はコールバック関数を同期的に実行します。戻り値が thenable でない場合は即座に解決状態になり、関数が同期的に例外を投げた場合は即座に拒否状態になります。
+
+```ts wrap-sync-code.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const parsed = NinjaPromise.try(() => JSON.parse('{"ok":true}'));
+console.log(parsed.status); // "fulfilled"
+if (parsed.status === "fulfilled") {
+  console.log(parsed.value); // { ok: true }
+}
+
+const failed = NinjaPromise.try(() => JSON.parse("invalid json"));
+console.log(failed.status); // "rejected"
+if (failed.status === "rejected") {
+  console.log(failed.reason instanceof SyntaxError); // true
+}
+```
+
+`NinjaPromise.try()` に追加の引数を渡すと、そのままコールバック関数へ渡されます。
+
+```ts try-args.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function parseJson(input: string): unknown {
+  return JSON.parse(input);
+}
+
+const result = NinjaPromise.try(parseJson, '{"ok":true}');
+console.log(result.status); // "fulfilled"
+```
+
+## Promise として待機・変換する [#await-and-convert]
+
+`then()` は標準の `Promise.prototype.then` と同じシグネチャーで、新しい `NinjaPromise` を返します。コールバックは確定済みのインスタンスでも常にマイクロタスクで非同期に実行されるため、`then()` の直後の戻り値は `"pending"` です。
+
+```ts await-and-convert.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = NinjaPromise.resolve("hello");
+const next = promise.then((value) => value.length);
+
+console.log(next.status); // "pending"
+console.log(await next); // 5
+console.log(next.status); // "fulfilled"
+if (next.status === "fulfilled") {
+  console.log(next.value); // 5
+}
+```
+
+`NinjaPromise` は `PromiseLike` なので、`await` で直接待機できます。ネイティブの `Promise<T>` に変換したい場合は `toPromise()` を使用します。
+
+```ts to-promise.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const ninjaPromise = NinjaPromise.resolve("変換");
+const nativePromise = ninjaPromise.toPromise();
+
+console.log(nativePromise instanceof Promise); // true
+console.log(await nativePromise); // "変換"
+```
+
+:::note
+`NinjaPromise` には `catch()` と `finally()` はありません。拒否を処理する場合は `then(null, onrejected)`、`await` と `try` / `catch`、または `toPromise().catch(...)` を使用してください。詳細は[標準 Promise との相互運用](/guides/promise-interop#no-catch-finally)を参照してください。
+:::
+
+## 次のステップ [#next-steps]
+
+<CardGroup cols={2}>
+  <Card title="型ガードと判別共用体" href="/guides/type-guards" icon="filter">
+    `status` による型の絞り込みと、`value` や `reason` を安全に扱う方法を確認します。
+  </Card>
+  <Card title="静的メソッド" href="/guides/static-methods" icon="zap">
+    コンストラクターと `resolve()` / `reject()` / `withResolvers()` / `try()` の詳細を確認します。
+  </Card>
+  <Card title="標準 Promise との相互運用" href="/guides/promise-interop" icon="repeat">
+    `then()` の非同期実行や `toPromise()`、`await` との組み合わせを確認します。
+  </Card>
+  <Card title="API リファレンス" href="/api" icon="code">
+    すべてのエクスポート、型定義、シグネチャ、動作仕様を確認します。
+  </Card>
+</CardGroup>

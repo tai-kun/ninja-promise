@@ -1,0 +1,158 @@
+---
+title: 標準 Promise との相互運用
+description: NinjaPromise の then() の非同期実行、コールバックの省略と値の透過、例外の伝播、toPromise() と await、標準 Promise との違いを解説します。
+---
+
+## then() の非同期実行 [#then-microtask]
+
+`then(onfulfilled?, onrejected?)` は標準の `Promise.prototype.then` と同じシグネチャーで、新しい `NinjaPromise` を返します。コールバックは確定済みのインスタンスであっても、常にマイクロタスクで非同期に実行されます。そのため、`then()` を呼び出した直後の戻り値は常に `"pending"` です。
+
+```ts then-microtask.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = NinjaPromise.resolve("hello");
+const next = promise.then((value) => value.toUpperCase());
+
+console.log(next.status); // "pending"
+console.log(await next); // "HELLO"
+console.log(next.status); // "fulfilled"
+```
+
+すでに確定しているインスタンスの `then()` でも、コールバックが同期的に実行されることはありません。呼び出し直後に `next.status` を参照しても `"fulfilled"` にはなりません。
+
+`"pending"` のインスタンスでは、コールバックはインスタンスが確定したあとにマイクロタスクで実行されます。コールバックが `PromiseLike` を返した場合、次の `NinjaPromise` はその状態を非同期的に継承します。
+
+## コールバックの省略と値の透過 [#pass-through]
+
+`onfulfilled` または `onrejected` に `null` や `undefined` を渡すか、引数を省略すると、値または拒否理由がそのまま次へ透過されます。
+
+```ts pass-through.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const fulfilled = NinjaPromise.resolve(10);
+const valueOnly = fulfilled.then(null, () => 0);
+console.log(await valueOnly); // 10
+
+const rejected = NinjaPromise.reject(new Error("失敗"));
+const reasonOnly = rejected.then((value) => value, null);
+console.log(reasonOnly.status); // "pending"
+try {
+  await reasonOnly;
+} catch (error) {
+  console.log(error instanceof Error ? error.message : error); // "失敗"
+}
+```
+
+`onfulfilled` を省略しても、解決値はそのまま次の `NinjaPromise` の解決値になります。`onrejected` を省略しても、拒否理由はそのまま次の `NinjaPromise` の拒否理由になります。
+
+## 例外と拒否の伝播 [#error-propagation]
+
+コールバック内で例外が投げられると、次の `NinjaPromise` は `"rejected"` になります。コールバックが拒否された `PromiseLike` や `NinjaPromise` を返した場合も、次の `NinjaPromise` はその拒否を継承します。
+
+```ts error-propagation.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = NinjaPromise.resolve(1).then(() => {
+  throw new Error("コールバック内の例外");
+});
+
+console.log(promise.status); // "pending"
+
+try {
+  await promise;
+} catch (error) {
+  console.log(error instanceof Error ? error.message : error); // "コールバック内の例外"
+}
+
+console.log(promise.status); // "rejected"
+```
+
+## toPromise() と await [#to-promise]
+
+`toPromise()` はインスタンスをネイティブの `Promise<T>` に変換して返します（内部的には `Promise.resolve(this)` を使用します）。`.catch()` や `.finally()` を直接使いたい場合や、ネイティブの `Promise` を要求する API へ渡す場合に使用します。
+
+```ts to-promise.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const ninjaPromise = NinjaPromise.resolve("変換");
+const nativePromise = ninjaPromise.toPromise();
+
+console.log(nativePromise instanceof Promise); // true
+console.log(await nativePromise); // "変換"
+```
+
+`NinjaPromise` は `PromiseLike` として `await` と相互運用できます。`await promise` で直接解決値を取得できるほか、`Promise.resolve(promise)` でネイティブの `Promise` に変換することもできます。
+
+```ts await.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+async function run(): Promise<void> {
+  const promise = NinjaPromise.resolve("そのまま await できる値");
+
+  try {
+    const value = await promise;
+    console.log(value); // "そのまま await できる値"
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+await run();
+```
+
+## catch() / finally() がない理由と代替手段 [#no-catch-finally]
+
+`NinjaPromise` には `catch()` と `finally()` はありません。標準の `Promise.prototype.then` と同じように、拒否は `then()` の第 2 引数や `await` と `try` / `catch` で処理します。
+
+- `then(null, onrejected)`: 拒否を処理し、新しい `NinjaPromise` として続けられます。
+- `await` と `try` / `catch`: 拒否を捕捉して同期的な制御フローで処理できます。
+- `toPromise().catch(...)`: ネイティブの `Promise` の `catch()` を利用します。
+- `toPromise().finally(...)`: 後始末だけを行いたい場合に利用します。ただし `finally()` は拒否を処理せず、拒否理由をそのまま透過するため、拒否の処理には使えません。
+
+```ts alternatives.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const rejected = NinjaPromise.reject(new Error("失敗"));
+
+const handled = rejected.then(null, (error) => {
+  console.log(error instanceof Error ? error.message : error); // "失敗"
+  return "回復しました";
+});
+
+console.log(await handled); // "回復しました"
+
+rejected.toPromise().finally(() => {
+  console.log("後始末");
+});
+```
+
+:::warning
+`toPromise().finally(...)` は後始末用のメソッドです。`finally()` が返す `Promise` は拒否を処理せずに透過するため、拒否を処理する目的で `finally()` だけを使わないでください。拒否を処理するには `then(null, onrejected)`、`await` と `try` / `catch`、または `toPromise().catch(...)` を使用してください。
+:::
+
+## 標準 Promise との違い [#differences]
+
+`NinjaPromise` はネイティブの `Promise` ではありません。`instanceof Promise` は `false` ですが、`PromiseLike` として `await` や `Promise.resolve()` と相互運用できます。
+
+```ts differences.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = NinjaPromise.resolve(42);
+
+console.log(promise instanceof Promise); // false
+console.log(await promise); // 42
+console.log(await Promise.resolve(promise)); // 42
+```
+
+主な違いは次のとおりです。
+
+| 項目 | `NinjaPromise` | ネイティブの `Promise` |
+| --- | --- | --- |
+| 状態の同期的な参照 | `status` で参照できる | できない |
+| `instanceof Promise` | `false` | `true` |
+| `catch()` / `finally()` | ない | ある |
+| `await` / `Promise.resolve()` | `PromiseLike` として利用できる | 利用できる |
+| 拒否の未処理通知 | `unhandledrejection` に相当する通知はない | `unhandledrejection` による通知がある |
+| 確定しないままの状態 | 永遠に `"pending"` のままになり得る | 永遠に pending のままになり得る |
+
+`NinjaPromise` にはネイティブの `Promise` の `unhandledrejection` に相当する通知はありません。拒否を放置しないよう、必ず処理してください。詳細は[ベストプラクティス](/guides/best-practices#handle-rejections)を参照してください。

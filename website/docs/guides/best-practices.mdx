@@ -1,0 +1,182 @@
+---
+title: ベストプラクティス
+description: NinjaPromise を安全に使うための executor の同期実行、拒否の処理、同期例外やコールバックのラップ、ネイティブ Promise との使い分けを解説します。
+---
+
+## executor は同期的に保つ [#sync-executor]
+
+`new NinjaPromise(executor)` の `executor` は同期的に実行されます。`executor` を `async` 関数にすると、戻り値として返る `Promise` は無視され、その中で発生した例外も `NinjaPromise` の拒否には伝播しません。さらに、無視された `Promise` が拒否された場合は、ホスト側で unhandled rejection になる可能性があります。
+
+```ts sync-executor.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const bad = new NinjaPromise<string>(async (resolve) => {
+  await Promise.resolve();
+  throw new Error("この例外は NinjaPromise に伝播しません");
+  resolve("到達しません");
+});
+
+console.log(bad.status); // "pending"
+```
+
+非同期処理をラップする場合は、`withResolvers()` で外側にインスタンスを作成するか、`NinjaPromise.try(async () => ...)` を使用してください。
+
+```ts async-wrapper.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+void (async () => {
+  try {
+    const value = await Promise.resolve("非同期の結果");
+    resolve(value);
+  } catch (error) {
+    reject(error);
+  }
+})();
+
+console.log(await promise); // "非同期の結果"
+```
+
+## 拒否を必ず処理する [#handle-rejections]
+
+`NinjaPromise` にはネイティブの `Promise` の `unhandledrejection` に相当する通知はありません。拒否状態のインスタンスを放置すると、エラーに気付けないまま処理が進む可能性があります。拒否は `status === "rejected"` の分岐、`then(null, onrejected)`、`await` と `try` / `catch`、または `toPromise().catch(...)` のいずれかで必ず処理してください。
+
+```ts handle-rejections.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = NinjaPromise.reject(new Error("失敗"));
+
+if (promise.status === "rejected") {
+  console.error(promise.reason);
+}
+
+const handled = NinjaPromise.reject(new Error("失敗")).then(null, (error) => {
+  return error instanceof Error ? error.message : String(error);
+});
+
+try {
+  await handled;
+} catch (error) {
+  console.error(error);
+}
+```
+
+`toPromise()` で変換した場合は、`.finally()` だけでは拒否を処理できない点にも注意してください。`.finally()` は後始末用であり、拒否を処理するには `.catch()` や `try` / `catch` が必要です。
+
+## 同期例外は try でラップする [#use-try]
+
+同期関数の戻り値と、関数が投げる同期例外の両方を `NinjaPromise` として扱いたい場合は `NinjaPromise.try()` を使用します。`new NinjaPromise()` の中で手動で `try` / `catch` を書くより簡潔で、状態の分岐も一貫します。
+
+```ts use-try.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function parseJson(input: string): unknown {
+  return JSON.parse(input);
+}
+
+const result = NinjaPromise.try(parseJson, '{"ok":true}');
+
+switch (result.status) {
+  case "fulfilled":
+    console.log(result.value); // { ok: true }
+    break;
+  case "rejected":
+    console.error(result.reason);
+    break;
+  case "pending":
+    break;
+}
+```
+
+## コールバック API は withResolvers でラップする [#use-with-resolvers]
+
+コールバックベースの API をラップする場合は、`new NinjaPromise()` で `resolve` / `reject` を外へ持ち出すよりも `NinjaPromise.withResolvers()` を使用すると、意図が明確になり、コールバックの外から確定しやすくなります。
+
+```ts use-with-resolvers.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function loadConfig(): NinjaPromise<string> {
+  const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+  readConfigFile((error, data) => {
+    if (error) {
+      reject(error);
+    } else {
+      resolve(data);
+    }
+  });
+
+  return promise;
+}
+
+const config = loadConfig();
+if (config.status === "pending") {
+  console.log("読み込み中です");
+}
+```
+
+確定後の `resolve()` / `reject()` は無視されるため、コールバックが複数回呼ばれるような API でも二重に確定することはありません。
+
+## 状態をスナップショットとして扱う [#status-snapshot]
+
+`status` の値は、読み取った時点のスナップショットです。非同期処理をまたいで状態を確認する場合は、そのつど `status` を読み直してください。`"pending"` のインスタンスの確定を待つために、スピンループやポーリングで `status` を確認し続けるのは避け、`then()` または `await` を使用してください。
+
+```ts status-snapshot.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve } = NinjaPromise.withResolvers<number>();
+
+const first = promise.status;
+console.log(first); // "pending"
+
+resolve(1);
+
+if (promise.status === "fulfilled") {
+  console.log(promise.value); // 1
+}
+```
+
+## ネイティブ Promise を使い分ける [#native-promise]
+
+状態を同期的に確認する必要がない場合は、ネイティブの `Promise` をそのまま使用するほうが単純です。`NinjaPromise` は、`status` を同期的に参照したい場合や、`Promise.try()` 相当の機能を同期的な状態とともに使いたい場合に選択してください。
+
+ネイティブの `Promise` を要求する API へ渡す場合や、`.catch()` / `.finally()` を直接使いたい場合は、`toPromise()` で変換します。
+
+```ts native-promise.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const ninjaPromise = NinjaPromise.resolve("値");
+const nativePromise = ninjaPromise.toPromise();
+
+console.log(nativePromise instanceof Promise); // true
+console.log(await nativePromise); // "値"
+```
+
+## PromiseLike を resolve に渡すときの型の注意 [#adoption-typing]
+
+`NinjaPromise.resolve()` や `resolve()` に `PromiseLike` を渡した場合、実行時の状態は解決元の状態を継承して `"pending"` や `"rejected"` になり得ます。一方で、`NinjaPromise.resolve<T>(value: T)` の戻り値の型は `FulfilledNinjaPromise<Awaited<T>>` です。そのため、`NinjaPromise.resolve(Promise.reject(error))` のように拒否される `Promise` を渡すと、静的型の上では解決状態として扱われるのに、実行時には拒否されることがあります。
+
+```ts adoption-typing.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = NinjaPromise.resolve(Promise.reject(new Error("失敗")));
+
+console.log(promise.status); // "pending"
+console.log(promise.status === "rejected"); // true（型の上では比較が不可能と判定されることがあります）
+```
+
+このような場合は、結果を同期的に `value` を読めるものとして扱わず、実行時に `status` を確認するか、`await` と `try` / `catch` で処理してください。`PromiseLike` を渡すときは、型の宣言を信頼せず、実行時の状態を確認することが重要です。
+
+```ts adoption-runtime.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise: NinjaPromise<string> = NinjaPromise.resolve(Promise.resolve("値"));
+
+try {
+  const value = await promise;
+  console.log(value); // "値"
+} catch (error) {
+  console.error(error);
+}
+```

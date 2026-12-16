@@ -9,7 +9,7 @@ import { listSkills, installSkills } from "skills";
 import { isMainModule } from "./lib/main-module.mjs";
 import { ROOT } from "./lib/project-paths.mjs";
 
-const SKILL_NAME = "i18n-error-base";
+const SKILL_NAME = "ninja-promise";
 const AGENT = "universal";
 const SCOPE = "project";
 const MODE = "copy";

@@ -2,15 +2,12 @@ name: "Pages"
 
 on:
   push:
-    branches-ignore:
-      - "**"
-  # ドキュメントを公開するときは上記を削除し、下記のコメントを外します。
-  # push:
-  #   branches:
-  #     - main
-  #   paths:
-  #     - "website/**"
-  # workflow_dispatch:
+    branches:
+      - main
+    paths:
+      - "website/**"
+      - "skills/**"
+  workflow_dispatch:
 
 defaults:
   run:

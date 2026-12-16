@@ -1,0 +1,239 @@
+---
+title: 静的メソッド
+description: NinjaPromise のコンストラクターと resolve() / reject() / withResolvers() / try()、確定の 1 回性、解決の継承の挙動を解説します。
+---
+
+## コンストラクター [#constructor]
+
+`new NinjaPromise<T>(executor)` は、`resolve` と `reject` の 2 つの関数を引数に取る `executor` を同期的に実行します。`executor` 内で同期的に呼んだ `resolve(value)` や `reject(reason)` は、即座にインスタンスの状態へ反映されます。`executor` 内で同期的に例外が投げられた場合は、インスタンスは `"rejected"` になります。
+
+```ts constructor.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const fulfilled = new NinjaPromise<number>((resolve) => {
+  resolve(42);
+});
+console.log(fulfilled.status); // "fulfilled"
+if (fulfilled.status === "fulfilled") {
+  console.log(fulfilled.value); // 42
+}
+
+const rejected = new NinjaPromise<number>((_resolve, reject) => {
+  reject(new Error("失敗"));
+});
+console.log(rejected.status); // "rejected"
+
+const thrown = new NinjaPromise<number>(() => {
+  throw new Error("executor 内の例外");
+});
+console.log(thrown.status); // "rejected"
+if (thrown.status === "rejected") {
+  console.log(thrown.reason); // Error: executor 内の例外
+}
+```
+
+`executor` 内で非同期に `resolve()` を呼び出した場合は、呼び出すまで `"pending"` のままです。
+
+```ts async-resolve.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = new NinjaPromise<string>((resolve) => {
+  setTimeout(() => resolve("完了"), 100);
+});
+
+console.log(promise.status); // "pending"
+console.log(await promise); // "完了"
+console.log(promise.status); // "fulfilled"
+```
+
+:::warning
+`executor` を `async` 関数にしないでください。`executor` が返した `Promise` は無視され、その中で発生した例外も `NinjaPromise` の拒否には伝播しません。非同期処理をラップする場合は `withResolvers()` や `NinjaPromise.try(async () => ...)` を使用してください。詳細は[ベストプラクティス](/guides/best-practices#sync-executor)を参照してください。
+:::
+
+## NinjaPromise.resolve() [#resolve]
+
+`NinjaPromise.resolve()` は、指定した値で解決済みのインスタンスを作成します。引数を省略した場合は `value` が `undefined` の `FulfilledNinjaPromise<undefined>` を返します。
+
+```ts resolve.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const empty = NinjaPromise.resolve();
+console.log(empty.status); // "fulfilled"
+if (empty.status === "fulfilled") {
+  console.log(empty.value); // undefined
+}
+
+const value = NinjaPromise.resolve("値");
+console.log(value.status); // "fulfilled"
+```
+
+引数に `PromiseLike` を渡すと、その状態を再帰的に継承します。ネイティブ `Promise` のような非同期に確定する `PromiseLike` を渡した場合、継承元が確定するまで `status` は `"pending"` のままです。
+
+```ts resolve-promise.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const promise = NinjaPromise.resolve(Promise.resolve("非同期の値"));
+console.log(promise.status); // "pending"
+console.log(await promise); // "非同期の値"
+console.log(promise.status); // "fulfilled"
+```
+
+:::note
+`NinjaPromise.resolve()` の型は `FulfilledNinjaPromise<Awaited<T>>` ですが、実行時に `PromiseLike` を渡した場合は `"pending"` や `"rejected"` になり得ます。型と実行時の挙動に乖離があるため、`PromiseLike` を渡す場合は注意してください。詳細は[ベストプラクティス](/guides/best-practices#adoption-typing)を参照してください。
+:::
+
+## NinjaPromise.reject() [#reject]
+
+`NinjaPromise.reject(reason?)` は、指定した理由で即座に拒否状態となった `RejectedNinjaPromise<T>` を返します。`reason` の型は `unknown` で、省略した場合は `undefined` で拒否されます。
+
+```ts reject.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const rejected = NinjaPromise.reject(new Error("失敗"));
+
+console.log(rejected.status); // "rejected"
+if (rejected.status === "rejected") {
+  console.log(rejected.reason); // Error: 失敗
+}
+
+const empty = NinjaPromise.reject();
+console.log(empty.status); // "rejected"
+if (empty.status === "rejected") {
+  console.log(empty.reason); // undefined
+}
+```
+
+## NinjaPromise.withResolvers() [#with-resolvers]
+
+`NinjaPromise.withResolvers<T>()` は、`promise` と、それを外部から解決・拒否するための `resolve` / `reject` 関数を含むオブジェクト `{ promise, resolve, reject }` を返します。`promise` は `"pending"` から始まります。
+
+```ts with-resolvers.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+console.log(promise.status); // "pending"
+
+resolve("完了");
+
+console.log(promise.status); // "fulfilled"
+if (promise.status === "fulfilled") {
+  console.log(promise.value); // "完了"
+}
+```
+
+確定後に呼ばれた `resolve()` / `reject()` は無視されます。また、`resolve(promise)` のようにインスタンス自身を解決しようとすると、`TypeError` で拒否されます。
+
+```ts self-resolve.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve } = NinjaPromise.withResolvers<unknown>();
+
+resolve(promise);
+
+console.log(promise.status); // "rejected"
+if (promise.status === "rejected") {
+  console.log(promise.reason instanceof TypeError); // true
+  console.log((promise.reason as TypeError).message); // "Chaining cycle detected for NinjaPromise"
+}
+```
+
+## NinjaPromise.try() [#try]
+
+`NinjaPromise.try(callbackFn, ...args)` は `callbackFn` を同期的に実行し、残りの引数をそのまま渡します。戻り値が thenable でない場合は即座に解決状態のインスタンスを返し、`callbackFn` が同期的に例外を投げた場合は即座に拒否状態のインスタンスを返します。
+
+```ts try.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const fulfilled = NinjaPromise.try((a: number, b: number) => a + b, 1, 2);
+console.log(fulfilled.status); // "fulfilled"
+if (fulfilled.status === "fulfilled") {
+  console.log(fulfilled.value); // 3
+}
+
+const rejected = NinjaPromise.try(() => {
+  throw new Error("同期例外");
+});
+console.log(rejected.status); // "rejected"
+```
+
+戻り値が thenable の場合は、その確定を非同期的に継承します。ネイティブ `Promise` を返した場合は `"pending"` から始まります。
+
+```ts try-promise.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const pending = NinjaPromise.try(async () => "非同期の結果");
+console.log(pending.status); // "pending"
+console.log(await pending); // "非同期の結果"
+```
+
+## 確定は 1 回だけ [#settle-once]
+
+`NinjaPromise` の状態は最初の `resolve()` または `reject()` で確定し、その後の解決・拒否の指示は例外を投げずに静かに無視されます。コンストラクター、`withResolvers()`、解決の継承のどの経路でも同じです。
+
+```ts settle-once.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+resolve("最初の値");
+resolve("無視される値");
+reject(new Error("無視される拒否"));
+
+console.log(promise.status); // "fulfilled"
+if (promise.status === "fulfilled") {
+  console.log(promise.value); // "最初の値"
+}
+```
+
+## 解決の継承と特殊なケース [#adoption]
+
+`resolve(value)` に `PromiseLike` を渡すと、その状態を再帰的に継承します。継承元の解決値で解決され、拒否理由で拒否されます。ネイティブ `Promise` など非同期にコールバックする thenable では、状態は継承元が確定するまで `"pending"` のままです。一方、同期的にコールバックを呼ぶカスタム thenable では、即座に確定し得ます。
+
+```ts adopt.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const syncThenable: PromiseLike<string> = {
+  then(onfulfilled) {
+    onfulfilled?.("同期的な値");
+    return undefined as never;
+  },
+};
+
+const promise = NinjaPromise.resolve(syncThenable);
+console.log(promise.status); // "fulfilled"
+if (promise.status === "fulfilled") {
+  console.log(promise.value); // "同期的な値"
+}
+```
+
+thenable の `then` 呼び出しが同期的に例外を投げた場合は、`"rejected"` になります。
+
+```ts then-throws.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const throwingThenable: PromiseLike<string> = {
+  then() {
+    throw new Error("then が例外を投げました");
+  },
+};
+
+const promise = NinjaPromise.resolve(throwingThenable);
+console.log(promise.status); // "rejected"
+if (promise.status === "rejected") {
+  console.log(promise.reason); // Error: then が例外を投げました
+}
+```
+
+自分自身を解決しようとすると、`TypeError`（`"Chaining cycle detected for NinjaPromise"`）で拒否されます。この動作はコンストラクターの `resolve` や `withResolvers()` の `resolve` でも同様です。
+
+```ts cycle.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const { promise, resolve } = NinjaPromise.withResolvers<unknown>();
+resolve(promise);
+
+if (promise.status === "rejected") {
+  console.log(promise.reason instanceof TypeError); // true
+}
+```

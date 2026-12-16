@@ -1,38 +1,62 @@
 ---
 title: Getting Started
-description: "How to install and start using ninja-promise."
+description: Overview of ninja-promise, runtime requirements (ESM-only, Node.js >= 22, modern browsers), installation steps, and import conventions.
 ---
 
-`ninja-promise` is a `PromiseLike` class whose state (`"pending"`, `"fulfilled"`, or `"rejected"`) can be inspected synchronously through its `status` property.
+## Overview [#overview]
 
-## Installation
+`ninja-promise` provides `NinjaPromise`, a Promise-like class whose state can be observed synchronously through the `status` property. Unlike a native `Promise`, which offers no public way to inspect whether it has settled, `NinjaPromise` exposes a discriminated union of `"pending"`, `"fulfilled"`, and `"rejected"` states. You can branch on the current state immediately and still use `then()`, `await`, or `toPromise()` for asynchronous continuation.
 
-```sh
-pnpm add ninja-promise
+## Runtime Requirements [#requirements]
+
+Verify that your environment meets the following requirements before installing `ninja-promise`.
+
+| Requirement | Specification | Notes |
+| --- | --- | --- |
+| Module format | ESM-only | The package is published as ES modules; CommonJS `require()` is not supported. |
+| Node.js | `>= 22.0.0` | Declared in `engines.node` of `package.json`. |
+| Browsers | Modern browsers | Requires native ES modules, `PromiseLike`, and `queueMicrotask`. |
+| TypeScript | Types included | Ships full type definitions with the package, including the discriminated union types. |
+
+:::note
+The package declares `"sideEffects": false` and ships ESM output, so bundlers can tree-shake unused exports.
+:::
+
+## Installation [#installation]
+
+Install `ninja-promise` using your preferred package manager.
+
+```package-install
+npm i ninja-promise
 ```
 
-## Basic Usage
+## Imports [#import]
 
-You can create settled instances with `NinjaPromise.resolve()` or `NinjaPromise.reject()`, or wrap asynchronous work with the constructor.
+The package root exports `NinjaPromise` as a named export (as both a value and a type). Default imports are not available.
 
-```ts
+```ts imports.ts lineNumbers
 import { NinjaPromise } from "ninja-promise";
-
-const resolved = NinjaPromise.resolve("done");
-if (resolved.status === "fulfilled") {
-  console.log(resolved.value); // "done"
-}
-
-const rejected = NinjaPromise.reject(new Error("failed"));
-if (rejected.status === "rejected") {
-  console.error(rejected.reason);
-}
-
-const pending = new NinjaPromise<string>((resolve) => {
-  setTimeout(() => resolve("after 3s"), 3000);
-});
-console.log(pending.status); // "pending"
-
-const upper = await pending.then((value) => value.toUpperCase());
-console.log(upper);
 ```
+
+Type-only exports describe each state and the resolver helpers. Import them with `import type` so they are erased at compile time.
+
+```ts types.ts lineNumbers
+import type {
+  FulfilledNinjaPromise,
+  NinjaPromiseConstructor,
+  NinjaPromiseWithResolvers,
+  PendingNinjaPromise,
+  RejectedNinjaPromise,
+} from "ninja-promise";
+```
+
+## Next Steps [#next-steps]
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" href="/getting-started/quick-start" icon="play">
+    Learn the core workflows with code examples for status inspection, static methods, callbacks, and `await`.
+  </Card>
+  <Card title="Guides" href="/guides" icon="book-open">
+    Understand the state model, type narrowing, Promise interoperability, and recommended practices.
+  </Card>
+</CardGroup>

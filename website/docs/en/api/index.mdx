@@ -1,0 +1,265 @@
+---
+title: API Reference
+description: Complete reference for ninja-promise exports, types, constructor, static methods, instance members, and behavior.
+---
+
+This reference documents every export, type definition, signature, and behavioral guarantee of `ninja-promise`.
+
+## Exports [#exports]
+
+The package root provides the following named exports. There is no default export.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `NinjaPromise` | Value and type | Promise-like class (constructor typed as `NinjaPromiseConstructor`) and the discriminated union type `NinjaPromise<T>`. |
+| `PendingNinjaPromise` | Type | Interface representing a promise in the `"pending"` state. |
+| `FulfilledNinjaPromise` | Type | Interface representing a promise in the `"fulfilled"` state with `value: T`. |
+| `RejectedNinjaPromise` | Type | Interface representing a promise in the `"rejected"` state with `reason: unknown`. |
+| `NinjaPromiseWithResolvers` | Type | Return type of `NinjaPromise.withResolvers<T>()`. |
+| `NinjaPromiseConstructor` | Type | Constructor and static method interface of `NinjaPromise`. |
+
+```ts imports.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+import type {
+  FulfilledNinjaPromise,
+  NinjaPromiseConstructor,
+  NinjaPromiseWithResolvers,
+  PendingNinjaPromise,
+  RejectedNinjaPromise,
+} from "ninja-promise";
+```
+
+## Type Definitions [#types]
+
+### `NinjaPromise<T>` [#type-ninja-promise]
+
+A discriminated union of the three state interfaces, discriminated by `status`.
+
+```ts
+type NinjaPromise<T> =
+  | PendingNinjaPromise<T>
+  | FulfilledNinjaPromise<T>
+  | RejectedNinjaPromise<T>;
+```
+
+All three states share `then()` and `toPromise()`.
+
+### `PendingNinjaPromise<T>` [#type-pending]
+
+Represents an unsettled promise. `status` is always `"pending"`, and neither `value` nor `reason` exists.
+
+```ts
+interface PendingNinjaPromise<T> {
+  status: "pending";
+  then<TResult1 = T, TResult2 = never>(
+    onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+  ): NinjaPromise<TResult1 | TResult2>;
+  toPromise(): Promise<T>;
+}
+```
+
+### `FulfilledNinjaPromise<T>` [#type-fulfilled]
+
+Represents a successfully settled promise. `status` is always `"fulfilled"`, and `value` has type `T`.
+
+```ts
+interface FulfilledNinjaPromise<T> {
+  status: "fulfilled";
+  value: T;
+  then<TResult1 = T, TResult2 = never>(
+    onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+  ): NinjaPromise<TResult1 | TResult2>;
+  toPromise(): Promise<T>;
+}
+```
+
+### `RejectedNinjaPromise<T>` [#type-rejected]
+
+Represents a rejected promise. `status` is always `"rejected"`, and `reason` is typed as `unknown`. `T` defaults to `never`.
+
+```ts
+interface RejectedNinjaPromise<T = never> {
+  status: "rejected";
+  reason: unknown;
+  then<TResult1 = T, TResult2 = never>(
+    onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+  ): NinjaPromise<TResult1 | TResult2>;
+  toPromise(): Promise<T>;
+}
+```
+
+### `NinjaPromiseWithResolvers<T>` [#type-with-resolvers]
+
+The object returned by `NinjaPromise.withResolvers<T>()`, containing the pending promise and functions to settle it from outside.
+
+<TypeTable
+  type={{
+    promise: {
+      type: "[#resolvers-promise]NinjaPromise<T>",
+      required: true,
+      description: "The promise instance, initially in the \"pending\" state.",
+    },
+    resolve: {
+      type: "[#resolvers-resolve](value: T | PromiseLike<T>) => void",
+      required: true,
+      description: "Resolves the promise. Passing a PromiseLike adopts its settlement recursively.",
+    },
+    reject: {
+      type: "[#resolvers-reject](reason?: unknown) => void",
+      required: true,
+      description: "Rejects the promise with the given reason (or undefined when omitted).",
+    },
+  }}
+/>
+
+### `NinjaPromiseConstructor` [#type-constructor]
+
+The constructor type of `NinjaPromise`, including the constructor signature and static methods.
+
+```ts
+interface NinjaPromiseConstructor {
+  new <T>(
+    executor: (
+      resolve: (value: T | PromiseLike<T>) => void,
+      reject: (reason?: unknown) => void,
+    ) => void,
+  ): NinjaPromise<T>;
+
+  resolve(): FulfilledNinjaPromise<undefined>;
+  resolve<T>(value: T): FulfilledNinjaPromise<Awaited<T>>;
+  reject<T = never>(reason?: unknown): RejectedNinjaPromise<T>;
+  withResolvers<T>(): NinjaPromiseWithResolvers<T>;
+  try<T, U extends unknown[]>(
+    callbackFn: (...args: U) => T | PromiseLike<T>,
+    ...args: U
+  ): NinjaPromise<Awaited<T>>;
+}
+```
+
+## Constructor [#constructor]
+
+```ts
+new <T>(
+  executor: (
+    resolve: (value: T | PromiseLike<T>) => void,
+    reject: (reason?: unknown) => void,
+  ) => void,
+): NinjaPromise<T>;
+```
+
+Creates a new `NinjaPromise` instance.
+
+- `executor` runs synchronously inside the constructor with `resolve` and `reject` callbacks.
+- Calling `resolve(value)` or `reject(reason)` synchronously settles the instance immediately.
+- If `executor` throws synchronously, the instance becomes rejected with the thrown value.
+- `resolve(value)` adopts a `PromiseLike` recursively; see [Adoption and Special Cases](/guides/static-methods#adoption).
+- Any `resolve` / `reject` call after settlement is ignored.
+- Resolving with the instance itself rejects with a `TypeError` (`"Chaining cycle detected for NinjaPromise"`).
+- An `async` executor's returned `Promise` is ignored, and exceptions inside it are not propagated as a rejection of the `NinjaPromise`.
+
+## Static Methods [#static-methods]
+
+### NinjaPromise.resolve() [#static-resolve]
+
+```ts
+resolve(): FulfilledNinjaPromise<undefined>;
+resolve<T>(value: T): FulfilledNinjaPromise<Awaited<T>>;
+```
+
+Creates an instance from the specified value or `PromiseLike`.
+
+- With no arguments, returns a `FulfilledNinjaPromise<undefined>` with `value` set to `undefined`.
+- With a non-thenable value, returns an immediately fulfilled instance.
+- With a `PromiseLike`, recursively adopts the source's fulfillment value or rejection reason. A native `Promise` leaves `status` as `"pending"` until it settles, while a custom thenable that calls callbacks synchronously may settle immediately.
+- If the thenable's `then` method throws, the returned instance becomes rejected with that error.
+- Resolving with the instance itself rejects with a `TypeError`.
+
+:::warning
+Although the static type is `FulfilledNinjaPromise<Awaited<T>>`, passing a `PromiseLike` can return an instance that is `"pending"` or becomes `"rejected"` at runtime. See [Type Caveat When Passing a PromiseLike to resolve](/guides/best-practices#adoption-typing).
+:::
+
+### NinjaPromise.reject() [#static-reject]
+
+```ts
+reject<T = never>(reason?: unknown): RejectedNinjaPromise<T>;
+```
+
+Creates an immediately rejected instance with the given reason. The reason is typed as `unknown` and defaults to `undefined` when omitted.
+
+### NinjaPromise.withResolvers() [#static-with-resolvers]
+
+```ts
+withResolvers<T>(): NinjaPromiseWithResolvers<T>;
+```
+
+Returns `{ promise, resolve, reject }`.
+
+- `promise` starts in the `"pending"` state.
+- `resolve` and `reject` settle the promise from outside.
+- Settlement happens only once; later `resolve` or `reject` calls are ignored.
+- Resolving `promise` with itself rejects it with a `TypeError` (`"Chaining cycle detected for NinjaPromise"`).
+
+### NinjaPromise.try() [#static-try]
+
+```ts
+try<T, U extends unknown[]>(
+  callbackFn: (...args: U) => T | PromiseLike<T>,
+  ...args: U
+): NinjaPromise<Awaited<T>>;
+```
+
+Invokes `callbackFn` synchronously with the provided arguments.
+
+- If the return value is not a thenable, the instance fulfills immediately.
+- If `callbackFn` throws synchronously, the instance rejects immediately.
+- If the return value is a thenable, its settlement is adopted asynchronously; a native `Promise` starts the returned instance as `"pending"`.
+
+## Instance Properties and Methods [#instance-members]
+
+### status [#instance-status]
+
+```ts
+status: "pending" | "fulfilled" | "rejected";
+```
+
+A getter returning the current state synchronously. At runtime it is read-only with no setter, though the public type does not mark it `readonly`. Treat each read as a snapshot of that moment; a `"pending"` instance may settle later. Narrowing on `status` gives access to `value` or `reason` according to the discriminated union.
+
+### then() [#instance-then]
+
+```ts
+then<TResult1 = T, TResult2 = never>(
+  onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null,
+  onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+): NinjaPromise<TResult1 | TResult2>;
+```
+
+Registers fulfillment and rejection callbacks and returns a new `NinjaPromise`.
+
+- Has the same signature as `Promise.prototype.then`.
+- Callbacks always run asynchronously in a microtask, even if the instance is already settled. The returned promise is `"pending"` immediately after `then()`.
+- Omitting a callback or passing `null` / `undefined` passes the fulfillment value or rejection reason through unchanged.
+- If a callback returns a `PromiseLike`, the next `NinjaPromise` adopts it asynchronously.
+- If a callback throws, the next `NinjaPromise` becomes rejected with the thrown value.
+
+### toPromise() [#instance-to-promise]
+
+```ts
+toPromise(): Promise<T>;
+```
+
+Returns a native `Promise<T>` via `Promise.resolve(this)`. Use it when you need `instanceof Promise`, `.catch()` / `.finally()`, or an API that requires a native `Promise`.
+
+## Behavior [#behavior]
+
+- **Synchronous inspection**: `status` can be read at any time without awaiting. `value` and `reason` are exposed on the fulfilled and rejected states respectively.
+- **Single settlement**: A `NinjaPromise` settles at most once; subsequent `resolve` or `reject` calls are silently ignored. A promise with nothing to trigger settlement remains `"pending"` forever.
+- **Synchronous executor and rejection**: The constructor executor runs synchronously, synchronous `resolve` / `reject` calls settle immediately, and a synchronous throw rejects the instance.
+- **Adoption**: `resolve()` adopts `PromiseLike` values recursively. Native promises stay `"pending"` until settled; synchronous custom thenables may settle immediately; a throwing `then` rejects; resolving with self rejects with `TypeError`.
+- **Asynchronous callbacks**: `then()` callbacks always run asynchronously in a microtask, even on settled instances. Omitted or `null` callbacks pass values and rejections through; callback exceptions reject the next promise.
+- **No `catch()` or `finally()`**: Alternatives are `then(null, onrejected)`, `await` with `try`/`catch`, or `toPromise().catch(...)` / `.finally(...)`. `finally()` is for cleanup and does not handle rejections.
+- **Native compatibility**: `NinjaPromise` is not `instanceof Promise`, but it interoperates with `await` and `Promise.resolve()` via `PromiseLike`. Use `toPromise()` when a native `Promise` is required.
+- **No unhandled rejection notification**: Unlike native promises, `NinjaPromise` does not emit `unhandledrejection`. Handle rejections explicitly.
+- **Async executor caveats**: An async executor's returned `Promise` is ignored; exceptions inside are not propagated as rejection and may cause an unhandled rejection on the host side.

@@ -1,0 +1,157 @@
+---
+title: Quick Start
+description: Learn how to inspect status synchronously, create settled promises, wrap callback APIs and synchronous exceptions, and await or convert NinjaPromise instances.
+---
+
+This guide walks through the core workflows of `ninja-promise` with runnable TypeScript examples.
+
+## Inspect Status Synchronously [#inspect-status]
+
+Read `promise.status` at any time—no `await` is required. Narrowing on the status value gives type-safe access to `value` or `reason`.
+
+```ts inspect-status.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const fulfilled = NinjaPromise.resolve("ready");
+
+if (fulfilled.status === "fulfilled") {
+  console.log(fulfilled.value); // "ready"
+}
+
+const rejected = NinjaPromise.reject(new Error("broken"));
+
+if (rejected.status === "rejected") {
+  console.log(rejected.reason); // Error: broken
+}
+
+const pending = new NinjaPromise<string>(() => {});
+console.log(pending.status); // "pending"
+```
+
+## Create Settled Promises [#settled-promises]
+
+`NinjaPromise.resolve()` returns an already fulfilled instance for non-thenable values, while `NinjaPromise.reject()` returns an already rejected instance. Both settle synchronously.
+
+```ts settled-promises.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const withValue = NinjaPromise.resolve(42);
+console.log(withValue.status); // "fulfilled"
+console.log(withValue.value); // 42
+
+const withoutValue = NinjaPromise.resolve();
+console.log(withoutValue.status); // "fulfilled"
+console.log(withoutValue.value); // undefined
+
+const failed = NinjaPromise.reject(new Error("failed"));
+console.log(failed.status); // "rejected"
+console.log(failed.reason); // Error: failed
+```
+
+When you pass a `PromiseLike` to `resolve()`, the instance adopts the source's settlement recursively. For a native `Promise`, `status` stays `"pending"` until the source settles.
+
+```ts adopt-promise.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const adopted = NinjaPromise.resolve(Promise.resolve("later"));
+console.log(adopted.status); // "pending"
+
+await adopted;
+console.log(adopted.status); // "fulfilled"
+console.log(adopted.status === "fulfilled" && adopted.value); // "later"
+```
+
+:::warning
+`NinjaPromise.resolve(promiseLike)` is typed as `FulfilledNinjaPromise<Awaited<T>>`, even though a `PromiseLike` can be pending or rejected at runtime. See [Type Caveat When Passing a PromiseLike to resolve](/guides/best-practices#adoption-typing).
+:::
+
+## Wrap Callback APIs [#wrap-callbacks]
+
+Use `NinjaPromise.withResolvers()` to create a pending promise together with external `resolve` and `reject` functions. This is the clearest way to wrap callback-based APIs.
+
+```ts wrap-callbacks.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function loadConfig(): NinjaPromise<string> {
+  const { promise, resolve, reject } = NinjaPromise.withResolvers<string>();
+
+  readConfigFile((error, data) => {
+    if (error) {
+      reject(error);
+    } else {
+      resolve(data);
+    }
+  });
+
+  return promise;
+}
+
+const config = loadConfig();
+if (config.status === "pending") {
+  console.log("loading...");
+}
+
+const result = await config;
+console.log(result);
+```
+
+Settlement happens only once. Any `resolve()` or `reject()` call after the promise has settled is silently ignored.
+
+## Wrap Synchronous Code and Exceptions [#wrap-sync-code]
+
+`NinjaPromise.try()` invokes a function synchronously and wraps its return value or thrown exception. Non-thenable results fulfill immediately, and synchronous throws reject immediately.
+
+```ts wrap-sync-code.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+function parseJson(input: string): unknown {
+  return JSON.parse(input);
+}
+
+const parsed = NinjaPromise.try(parseJson, '{"ok":true}');
+console.log(parsed.status); // "fulfilled"
+
+const failed = NinjaPromise.try(parseJson, "invalid");
+console.log(failed.status); // "rejected"
+console.log(failed.status === "rejected" && failed.reason); // SyntaxError
+```
+
+Arguments after `callbackFn` are forwarded unchanged. If the callback returns a thenable, its settlement is adopted asynchronously.
+
+## Await and Convert to a Native Promise [#await-and-convert]
+
+`NinjaPromise` implements `PromiseLike`, so you can `await` it or call `then()`. Remember that `then` callbacks always run asynchronously in a microtask, even if the instance is already settled.
+
+```ts await-and-convert.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const doubled = NinjaPromise.resolve(21).then((value) => value * 2);
+console.log(doubled.status); // "pending"
+
+const value = await doubled;
+console.log(value); // 42
+console.log(doubled.status === "fulfilled" && doubled.value); // 42
+
+const nativePromise = doubled.toPromise();
+console.log(nativePromise instanceof Promise); // true
+console.log(await nativePromise); // 42
+```
+
+Use `try`/`catch` with `await` to handle rejections. `NinjaPromise` has no `.catch()` or `.finally()`; see [Why There Is No catch() or finally()](/guides/promise-interop#no-catch-finally) for alternatives.
+
+## Next Steps [#next-steps]
+
+<CardGroup cols={2}>
+  <Card title="Type Guards" href="/guides/type-guards#discriminated-union" icon="shield-check">
+    Use the discriminated union to access `value` and `reason` safely, and avoid snapshot pitfalls.
+  </Card>
+  <Card title="Static Methods" href="/guides/static-methods" icon="wrench">
+    Explore the constructor, `resolve()`, `reject()`, `withResolvers()`, `try()`, and adoption rules in detail.
+  </Card>
+  <Card title="Promise Interoperability" href="/guides/promise-interop" icon="repeat">
+    Learn how `then()`, `await`, rejection propagation, and `toPromise()` behave.
+  </Card>
+  <Card title="API Reference" href="/api" icon="code">
+    Look up exact signatures, exported types, and behavioral guarantees.
+  </Card>
+</CardGroup>

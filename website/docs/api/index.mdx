@@ -1,0 +1,211 @@
+---
+title: API リファレンス
+description: ninja-promise のエクスポート一覧、型定義、コンストラクター、静的メソッド、インスタンスプロパティー・メソッド、動作仕様をまとめた API リファレンスです。
+---
+
+## エクスポート一覧 [#exports]
+
+`ninja-promise` のパッケージルートからは、次の名前付きエクスポートが公開されています。デフォルトインポートは提供されていません。
+
+| エクスポート | 種別 | 説明 |
+| --- | --- | --- |
+| `NinjaPromise` | 値・型 | 状態を同期的に参照できる `PromiseLike` なクラスと、その判別共用体型です。 |
+| `PendingNinjaPromise` | 型 | `"pending"` 状態を表すインターフェースです。 |
+| `FulfilledNinjaPromise` | 型 | `"fulfilled"` 状態を表すインターフェースです。 |
+| `RejectedNinjaPromise` | 型 | `"rejected"` 状態を表すインターフェースです。 |
+| `NinjaPromiseWithResolvers` | 型 | `NinjaPromise.withResolvers()` の戻り値の型です。 |
+| `NinjaPromiseConstructor` | 型 | `NinjaPromise` のコンストラクター型です。 |
+
+```ts import.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+import type {
+  FulfilledNinjaPromise,
+  NinjaPromiseConstructor,
+  NinjaPromiseWithResolvers,
+  PendingNinjaPromise,
+  RejectedNinjaPromise,
+} from "ninja-promise";
+```
+
+## 型定義 [#types]
+
+### NinjaPromise\<T\> [#type-ninja-promise]
+
+`NinjaPromise<T>` は、`status` を判別子とする 3 つのインターフェースの共用体です。
+
+```ts types.ts lineNumbers
+type NinjaPromise<T> =
+  | PendingNinjaPromise<T>
+  | FulfilledNinjaPromise<T>
+  | RejectedNinjaPromise<T>;
+```
+
+`T` は非同期処理の結果として返される値の型です。
+
+### PendingNinjaPromise\<T\> [#type-pending]
+
+待機状態にある `NinjaPromise` を表すインターフェースです。`status` は常に `"pending"` で、`value` と `reason` は持ちません。
+
+- `status: "pending"`
+- `then(...)`: 新しい `NinjaPromise` を返します。
+- `toPromise()`: ネイティブの `Promise<T>` を返します。
+
+### FulfilledNinjaPromise\<T\> [#type-fulfilled]
+
+解決状態にある `NinjaPromise` を表すインターフェースです。
+
+- `status: "fulfilled"`
+- `value: T`: 解決された値です。
+- `then(...)`: 新しい `NinjaPromise` を返します。
+- `toPromise()`: ネイティブの `Promise<T>` を返します。
+
+### RejectedNinjaPromise\<T\> [#type-rejected]
+
+拒否状態にある `NinjaPromise` を表すインターフェースです。`T` の既定値は `never` です。
+
+- `status: "rejected"`
+- `reason: unknown`: 拒否された理由です。
+- `then(...)`: 新しい `NinjaPromise` を返します。
+- `toPromise()`: ネイティブの `Promise<T>` を返します。
+
+### NinjaPromiseWithResolvers\<T\> [#type-with-resolvers]
+
+`NinjaPromise.withResolvers()` の戻り値の型です。`T` は `NinjaPromise` が解決された際の値の型です。
+
+<TypeTable
+  type={{
+    promise: {
+      type: "[#resolvers-promise]NinjaPromise<T>",
+      required: true,
+      description: "現在の状態を持つ NinjaPromise オブジェクトです。生成直後は pending です。",
+    },
+    resolve: {
+      type: "[#resolvers-resolve](value: T | PromiseLike<T>) => void",
+      required: true,
+      description: "NinjaPromise を解決する関数です。PromiseLike を渡すとその状態を再帰的に継承します。確定後の呼び出しは無視されます。",
+    },
+    reject: {
+      type: "[#resolvers-reject](reason?: unknown) => void",
+      required: true,
+      description: "NinjaPromise を拒否する関数です。確定後の呼び出しは無視されます。",
+    },
+  }}
+/>
+
+### NinjaPromiseConstructor [#type-constructor]
+
+`NinjaPromise` のコンストラクター型です。標準の `Promise` と同じインターフェースに加え、状態を同期的に参照するための静的メソッドを提供します。
+
+## コンストラクター [#constructor]
+
+```ts signature.ts lineNumbers
+new <T>(
+  executor: (
+    resolve: (value: T | PromiseLike<T>) => void,
+    reject: (reason?: unknown) => void,
+  ) => void,
+): NinjaPromise<T>;
+```
+
+`executor` はコンストラクター内で即座に同期的に実行されます。
+
+- 同期的な `resolve(value)` は即座に `"fulfilled"` へ、同期的な `reject(reason)` は即座に `"rejected"` へ状態を反映します。
+- `executor` 内で同期的に例外が投げられた場合、自動的に `"rejected"` になります。
+- `resolve(value)` に `PromiseLike` を渡すと状態を再帰的に継承します。ネイティブ `Promise` など非同期に確定する `PromiseLike` では、継承元が確定するまで `"pending"` のままです。
+- 確定後の `resolve` / `reject` 呼び出しは無視されます。
+- 自分自身を `resolve` すると `TypeError`（`"Chaining cycle detected for NinjaPromise"`）で拒否されます。
+
+## 静的メソッド [#static-methods]
+
+### NinjaPromise.resolve() [#static-resolve]
+
+```ts signature.ts lineNumbers
+resolve(): FulfilledNinjaPromise<undefined>;
+resolve<T>(value: T): FulfilledNinjaPromise<Awaited<T>>;
+```
+
+値なしで呼び出すと、`value` が `undefined` の `FulfilledNinjaPromise<undefined>` を返します。値を渡すと、その値で即座に解決状態となったインスタンスを返します。`PromiseLike` を渡した場合は、その状態を再帰的に継承します。
+
+:::warning[型と実行時の乖離]
+`resolve<T>(value: T)` の戻り値の型は `FulfilledNinjaPromise<Awaited<T>>` ですが、実行時に `PromiseLike` を渡した場合は `"pending"` や `"rejected"` になり得ます。たとえば `NinjaPromise.resolve(Promise.reject(error))` の静的型は `FulfilledNinjaPromise<never>` ですが、実行時には拒否されます。`PromiseLike` を渡す場合は、`status` を実行時に確認するか、`await` と `try` / `catch` を使用してください。
+:::
+
+- ネイティブ `Promise` など非同期の thenable を渡した場合、状態は `"pending"` のままです。
+- 同期的にコールバックするカスタム thenable を渡した場合、即座に確定し得ます。
+- thenable の `then` 呼び出しが例外を投げた場合は `"rejected"` になります。
+- 自分自身を `resolve` すると `TypeError`（`"Chaining cycle detected for NinjaPromise"`）で拒否されます。
+
+### NinjaPromise.reject() [#static-reject]
+
+```ts signature.ts lineNumbers
+reject<T = never>(reason?: unknown): RejectedNinjaPromise<T>;
+```
+
+指定した理由で即座に拒否状態となった `RejectedNinjaPromise<T>` を返します。`reason` は `unknown` 型で、省略した場合は `undefined` で拒否されます。
+
+### NinjaPromise.withResolvers() [#static-with-resolvers]
+
+```ts signature.ts lineNumbers
+withResolvers<T>(): NinjaPromiseWithResolvers<T>;
+```
+
+`{ promise, resolve, reject }` を含むオブジェクトを返します。`promise` は `"pending"` から始まり、外部から解決・拒否できます。確定後の `resolve` / `reject` は無視され、`resolve(promise)` のような自己解決は `TypeError` で拒否されます。
+
+### NinjaPromise.try() [#static-try]
+
+```ts signature.ts lineNumbers
+try<T, U extends unknown[]>(
+  callbackFn: (...args: U) => T | PromiseLike<T>,
+  ...args: U
+): NinjaPromise<Awaited<T>>;
+```
+
+`callbackFn` を同期的に実行し、残りの引数をそのまま渡します。
+
+- 戻り値が thenable でない場合は即座に `"fulfilled"` になります。
+- `callbackFn` が同期的に例外を投げた場合は即座に `"rejected"` になります。
+- 戻り値が thenable の場合はその確定を非同期的に継承します。ネイティブ `Promise` を返した場合は `"pending"` から始まります。
+
+## インスタンスプロパティー・メソッド [#instance-members]
+
+### status [#instance-status]
+
+```ts signature.ts lineNumbers
+get status(): "pending" | "fulfilled" | "rejected";
+```
+
+現在の状態を同期的に返す getter です。実行時は読み取り専用で setter はありませんが、公開されている型では `readonly` が付いていません。読み取った値はその時点のスナップショットとして扱ってください。
+
+### then() [#instance-then]
+
+```ts signature.ts lineNumbers
+then<TResult1 = T, TResult2 = never>(
+  onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null,
+  onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+): NinjaPromise<TResult1 | TResult2>;
+```
+
+標準の `Promise.prototype.then` と同じシグネチャーで、新しい `NinjaPromise` を返します。
+
+- コールバックは確定済みのインスタンスでも、常にマイクロタスクで非同期に実行されます。`then()` の直後の戻り値は `"pending"` です。
+- コールバックを省略するか `null` を渡すと、値または拒否理由をそのまま透過します。
+- コールバック内で例外が投げられた場合、次の `NinjaPromise` は `"rejected"` になります。
+- コールバックが `PromiseLike` を返した場合、次の `NinjaPromise` はその状態を非同期的に継承します。
+
+### toPromise() [#instance-to-promise]
+
+```ts signature.ts lineNumbers
+toPromise(): Promise<T>;
+```
+
+インスタンスをネイティブの `Promise<T>` に変換して返します。内部的には `Promise.resolve(this)` を使用します。
+
+## 動作仕様 [#behavior]
+
+- `NinjaPromise` は `PromiseLike` ですが、ネイティブの `Promise` ではありません。`instanceof Promise` は `false` ですが、`await` や `Promise.resolve()` と相互運用できます。
+- 確定は 1 回だけです。確定後の `resolve` / `reject` は例外を投げずに無視されます。逆に、何も確定させないインスタンスは永遠に `"pending"` のままになり得ます。
+- `catch()` と `finally()` はありません。拒否を処理するには `then(null, onrejected)`、`await` と `try` / `catch`、または `toPromise().catch(...)` を使用します。`toPromise().finally(...)` は後始末用で、拒否を処理せず透過します。
+- `NinjaPromise` にはネイティブの `Promise` の `unhandledrejection` に相当する通知はありません。拒否状態のインスタンスは必ず処理してください。
+- `executor` を `async` 関数にすると、戻り値の `Promise` は無視され、その中の例外も `NinjaPromise` の拒否には伝播しません。非同期処理をラップする場合は `withResolvers()` や `NinjaPromise.try(async () => ...)` を使用してください。
+- `await` や `then()` によるコールバックの実行は非同期です。`"fulfilled"` のインスタンスでも、`then()` のコールバックが同期的に実行されることはありません。
+- 状態を同期的に参照したい場合や、`Promise.try()` 相当の機能を同期的な状態とともに使いたい場合に `NinjaPromise` を使用してください。それ以外の場合はネイティブの `Promise` で十分です。

@@ -1,0 +1,148 @@
+---
+title: Promise Interoperability
+description: Understand asynchronous then() callbacks, value and rejection pass-through, error propagation, toPromise() and await, missing catch() and finally(), and differences from native Promise.
+---
+
+`NinjaPromise` implements `PromiseLike<T>`, so it works with `await`, `Promise.resolve()`, and APIs that accept thenables. Its `then()` behavior mirrors the Promises/A+ contract while adding synchronous status inspection.
+
+## Asynchronous Execution of then() [#then-microtask]
+
+`then()` returns a new `NinjaPromise` immediately. Its callbacks always run asynchronously in a microtask, even when the source promise is already settled.
+
+```ts then-microtask.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const source = NinjaPromise.resolve(1);
+const next = source.then((value) => {
+  console.log("callback ran:", value);
+  return value + 1;
+});
+
+console.log(next.status); // "pending"
+console.log(source.status); // "fulfilled"
+
+await next;
+console.log(next.status); // "fulfilled"
+console.log(next.status === "fulfilled" && next.value); // 2
+```
+
+The callback order is `"pending"` first, then `"callback ran: 1"` in the microtask, then `"fulfilled"`. Do not rely on a `then()` callback having run synchronously after calling `then()`.
+
+If a callback returns a `PromiseLike`, the next `NinjaPromise` adopts it asynchronously.
+
+## Omitting Callbacks and Passing Through Values [#pass-through]
+
+Both callback parameters are optional and accept `null` or `undefined`. Omitting `onfulfilled` passes a fulfillment value through unchanged; omitting `onrejected` passes a rejection through unchanged.
+
+```ts pass-through.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const passthrough = NinjaPromise.resolve(42).then(null);
+console.log(passthrough.status); // "pending"
+console.log(await passthrough); // 42
+
+const rejected = NinjaPromise.reject(new Error("kept")).then(undefined, null);
+console.log(rejected.status); // "pending"
+
+try {
+  await rejected;
+} catch (error) {
+  console.log(error instanceof Error && error.message); // "kept"
+}
+```
+
+Pass-through still creates a new `NinjaPromise`, and its sink still settles in a microtask. The original rejection reason is preserved exactly.
+
+## Exception and Rejection Propagation [#error-propagation]
+
+If an `onfulfilled` or `onrejected` callback throws, the next `NinjaPromise` becomes rejected with the thrown value. If `onrejected` returns a value normally, the next `NinjaPromise` fulfills with that value.
+
+```ts error-propagation.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const recovered = NinjaPromise.reject(new Error("failed")).then(null, (reason) => {
+  console.log(reason instanceof Error && reason.message); // "failed"
+  return "recovered";
+});
+
+console.log(await recovered); // "recovered"
+
+const rethrown = NinjaPromise.resolve("ok").then(() => {
+  throw new Error("callback failed");
+});
+
+console.log(rethrown.status); // "pending"
+
+try {
+  await rethrown;
+} catch (error) {
+  console.log(error instanceof Error && error.message); // "callback failed"
+}
+```
+
+Rejections propagate through a chain until an `onrejected` handler returns normally or throws a new reason. Unlike native promises, `NinjaPromise` provides no `unhandledrejection` notification, so an unhandled rejection remains silent unless you inspect `status` or handle it asynchronously.
+
+## toPromise() and await [#to-promise]
+
+`toPromise()` converts the instance into a native `Promise<T>` using `Promise.resolve(this)`.
+
+```ts to-promise.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+const ninjaPromise = NinjaPromise.resolve("value");
+const nativePromise = ninjaPromise.toPromise();
+
+console.log(nativePromise instanceof Promise); // true
+console.log(await nativePromise); // "value"
+
+nativePromise.finally(() => {
+  console.log("cleanup");
+});
+```
+
+Because `NinjaPromise` is `PromiseLike`, `await ninjaPromise` also retrieves the value directly. Use `toPromise()` when you need a native `Promise`—for example, to call `.catch()` or `.finally()`, or to pass the value to an API that requires a real `Promise` instance.
+
+```ts await-direct.ts lineNumbers
+import { NinjaPromise } from "ninja-promise";
+
+async function run(): Promise<void> {
+  const request = NinjaPromise.resolve("result");
+
+  try {
+    const value = await request;
+    console.log(value); // "result"
+  } catch (error) {
+    console.error(error);
+  }
+}
+```
+
+## Why There Is No catch() or finally() [#no-catch-finally]
+
+`NinjaPromise` intentionally provides only `then()` and `toPromise()` as instance methods. It has no `.catch()` or `.finally()`; use one of these alternatives instead:
+
+- **Handle rejection in a chain**: `promise.then(null, onrejected)` or `promise.then(undefined, onrejected)`.
+- **Handle rejection with `await`**: `try { await promise; } catch (error) { ... }`.
+- **Use native helpers at the boundary**: `promise.toPromise().catch(...)` and `promise.toPromise().finally(...)`.
+
+:::note
+`finally()` is for cleanup only. Like `Promise.prototype.finally()`, it passes the fulfillment value or rejection reason through unchanged unless its callback throws. It does not handle or swallow a rejection; use `.catch()` or `onrejected` for that.
+:::
+
+## Differences from Native Promise [#differences]
+
+| Aspect | `NinjaPromise<T>` | Native `Promise<T>` |
+| --- | --- | --- |
+| Instance check | `instanceof Promise` is `false` | `instanceof Promise` is `true` |
+| Status inspection | `status`, plus `value` / `reason`, readable synchronously | No public synchronous status or value access |
+| Async interop | Implements `PromiseLike`; works with `await` and `Promise.resolve()` | Native promise |
+| `then()` callbacks | Always asynchronous in a microtask | Always asynchronous in a microtask |
+| `.catch()` / `.finally()` | Not provided; use `then(null, onrejected)`, `await`, or `toPromise()` | Provided |
+| Unhandled rejection notification | None; pending instances may stay pending forever | Host may emit `unhandledrejection` |
+
+Related details:
+
+- `NinjaPromise` is not a subclass of `Promise`, but `await` and `Promise.resolve(ninjaPromise)` adopt it through the `PromiseLike` protocol.
+- There is no global tracking of rejected `NinjaPromise` instances, so leaving one rejected causes no warning unless you handle or inspect it.
+- A `NinjaPromise` whose resolver functions are never called stays `"pending"` indefinitely.
+- Only the documented static methods (`resolve()`, `reject()`, `withResolvers()`, and `try()`) are provided. For combinators such as `Promise.all()` or `Promise.race()`, convert with `toPromise()` or pass instances directly to the native combinator, which accepts thenables.
