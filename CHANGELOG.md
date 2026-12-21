@@ -1,5 +1,14 @@
 # Changelog
 
+## ninja-promise@0.1.1
+
+### その他
+
+- 依存関係とツール・スキルを更新 (#4) ([3b3c175](https://github.com/tai-kun/ninja-promise/commit/3b3c1758e6fa0bdc7a283c205984ec2454d23993))
+- 開発環境を ts-template の構成に更新 (#3) ([c8599f0](https://github.com/tai-kun/ninja-promise/commit/c8599f0d379225aa9cb3e481807a221efcf26049))
+
+**Full Changelog**: https://github.com/tai-kun/ninja-promise/compare/ninja-promise@0.1.0...ninja-promise@0.1.1
+
 ## ninja-promise@0.1.0
 
 ### 新機能

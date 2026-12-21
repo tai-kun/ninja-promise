@@ -1,6 +1,6 @@
 {
   "name": "ninja-promise",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "非同期処理の状態を同期的に参照できる Promise ライクなクラスです。",
   "homepage": "https://tai-kun.github.io/ninja-promise/",
   "license": "MIT",
