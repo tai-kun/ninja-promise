@@ -28,7 +28,7 @@
     "build": "vp -C .config pack"
   },
   "dependencies": {
-    "maypromise": "^0.0.4"
+    "maypromise": "^1.0.0"
   },
   "devDependencies": {
     "@vitest/browser-playwright": "catalog:",
