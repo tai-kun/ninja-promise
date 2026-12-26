@@ -1,5 +1,14 @@
 # Changelog
 
+## ninja-promise@1.0.0
+
+### その他
+
+- 依存関係を更新 ([a5e5ce8](https://github.com/tai-kun/ninja-promise/commit/a5e5ce8b179810b56732d5a4b98a2ac762eb231b))
+- 依存関係を更新 ([365aac8](https://github.com/tai-kun/ninja-promise/commit/365aac8dd31a23732b33e6e3687deea71f02594b))
+
+**Full Changelog**: https://github.com/tai-kun/ninja-promise/compare/ninja-promise@0.1.1...ninja-promise@1.0.0
+
 ## ninja-promise@0.1.1
 
 ### その他
