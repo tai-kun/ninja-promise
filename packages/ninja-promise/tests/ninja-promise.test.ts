@@ -228,6 +228,9 @@ describe("NinjaPromise", () => {
     expect(promise.status).toBe("rejected");
     if (promise.status === "rejected") {
       expect(promise.reason).toBeInstanceOf(TypeError);
+      if (promise.reason instanceof TypeError) {
+        expect(promise.reason.message).toBe("Chaining cycle detected for NinjaPromise");
+      }
     }
   });
 
@@ -418,5 +421,94 @@ describe("NinjaPromise", () => {
     expect(pending.status).toBe("pending");
     expect(fulfilled.status).toBe("fulfilled");
     expect(rejected.status).toBe("rejected");
+  });
+
+  test("pending 状態で登録した then ハンドラーは後からの resolve で非同期に実行される", async ({
+    expect,
+  }) => {
+    // 準備
+    const { promise, resolve } = NinjaPromise.withResolvers<number>();
+    const order: string[] = [];
+
+    // 実行
+    const next = promise.then((value) => {
+      order.push(`then:${value}`);
+      return value + 1;
+    });
+    expect(next.status).toBe("pending");
+    expect(order).toStrictEqual([]);
+
+    await Promise.resolve();
+    expect(order).toStrictEqual([]);
+
+    resolve(10);
+    expect(order).toStrictEqual([]);
+
+    const result = await next.toPromise();
+
+    // 検証
+    expect(result).toBe(11);
+    expect(order).toStrictEqual(["then:10"]);
+  });
+
+  test("pending 状態で登録した then ハンドラーは後からの reject で非同期に実行される", async ({
+    expect,
+  }) => {
+    // 準備
+    const { reject, promise } = NinjaPromise.withResolvers<number>();
+    const error = new Error("遅延拒否");
+    const order: string[] = [];
+
+    // 実行
+    const next = promise.then(null, (error_) => {
+      order.push(error_ instanceof Error ? error_.message : "unknown");
+      return "回復済み";
+    });
+    expect(next.status).toBe("pending");
+    expect(order).toStrictEqual([]);
+
+    reject(error);
+    expect(order).toStrictEqual([]);
+
+    const result = await next.toPromise();
+
+    // 検証
+    expect(result).toBe("回復済み");
+    expect(order).toStrictEqual(["遅延拒否"]);
+  });
+
+  test("fulfilled 時の value プロパティは writable・enumerable・configurable である", ({
+    expect,
+  }) => {
+    // 実行
+    const promise = NinjaPromise.resolve("abc");
+    const descriptor = Object.getOwnPropertyDescriptor(promise, "value");
+
+    // 検証
+    expect(descriptor).toStrictEqual({
+      value: "abc",
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  });
+
+  test("rejected 時の reason プロパティは writable・enumerable・configurable である", ({
+    expect,
+  }) => {
+    // 準備
+    const error = new Error("descriptor");
+
+    // 実行
+    const promise = NinjaPromise.reject(error);
+    const descriptor = Object.getOwnPropertyDescriptor(promise, "reason");
+
+    // 検証
+    expect(descriptor).toStrictEqual({
+      value: error,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   });
 });
